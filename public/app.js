@@ -132,6 +132,13 @@ const AppState = {
     });
   },
 
+  // SQLite CURRENT_TIMESTAMP is UTC with no zone marker ("2026-12-12 10:00:00")
+  parseServerUtc(ts) {
+    const str = String(ts);
+    if (/[zZ]|[+-]\d\d:?\d\d$/.test(str)) return new Date(str);
+    return new Date(str.replace(' ', 'T') + 'Z');
+  },
+
   getClientDateStr() {
     const d = new Date();
     const y = d.getFullYear();
@@ -287,6 +294,7 @@ const AppState = {
 
     const onResume = () => {
       if (!document.hidden) {
+        this.checkShiftRollover();
         this.refreshGarminHealthQuietly();
       }
     };
@@ -296,16 +304,36 @@ const AppState = {
 
     this._garminHeartbeatInterval = setInterval(async () => {
       if (document.hidden) return;
+      this.checkShiftRollover();
       this.refreshGarminHealthQuietly();
     }, 3000);
   },
 
+  // When the shift day resets (day_reset_hour) while the app stays open or is resumed,
+  // reload today's data so this.shiftDate moves forward instead of writing to yesterday.
+  async checkShiftRollover() {
+    if (!this._shiftResetAt || this._shiftRolloverInFlight) return;
+    if (Date.now() < this._shiftResetAt) return;
+    this._shiftRolloverInFlight = true;
+    try {
+      await this.fetchTodayData();
+    } catch (e) {
+    } finally {
+      this._shiftRolloverInFlight = false;
+    }
+  },
+
   async refreshGarminHealthQuietly() {
+    if (this._garminPollInFlight) return;
+    this._garminPollInFlight = true;
+    const pollSeq = (this._garminPollSeq = (this._garminPollSeq || 0) + 1);
     try {
       const cDate = this.shiftDate || this.getClientDateStr();
       const res = await fetch(`/api/garmin/health?client_date=${encodeURIComponent(cDate)}`);
       if (!res.ok) return;
       const data = await res.json();
+      // Drop the response if a write (e.g. logging Attent) replaced healthAdvisor meanwhile
+      if (pollSeq !== this._garminPollSeq) return;
       if (data && data.biometrics) {
         const oldBioStr = JSON.stringify(this.healthAdvisor?.biometrics ?? null);
         const newBioStr = JSON.stringify(data.biometrics);
@@ -326,7 +354,10 @@ const AppState = {
           }
         }
       }
-    } catch (e) {}
+    } catch (e) {
+    } finally {
+      this._garminPollInFlight = false;
+    }
   },
 
   async fetchNetworkInfo() {
@@ -353,6 +384,9 @@ const AppState = {
       this.quests = data.quests || [];
       this.shiftInfo = data.shift_info;
       this.shiftDate = data.date;
+      if (data.shift_info && typeof data.shift_info.hours_left === 'number') {
+        this._shiftResetAt = Date.now() + data.shift_info.hours_left * 3600 * 1000 + 30 * 1000;
+      }
 
       // Server DB is the authoritative source of truth for water logs
       this.waterLogs = data.water_logs || [];
@@ -379,6 +413,7 @@ const AppState = {
         this.updateBadgePills(u, t);
       }
       if (data.health_advisor) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.health_advisor;
       }
       this.activePenalty = data.active_penalty || null;
@@ -561,9 +596,9 @@ const AppState = {
     const hoursLeft = this.shiftInfo ? this.shiftInfo.hours_left : (isNight ? 8 : 12);
     if (shiftBadge) {
       shiftBadge.innerText = isNight ? `🌙 משמרת לילה (${hoursLeft}h לסיום)` : `☀️ משמרת יום (${hoursLeft}h לסיום)`;
-      shiftBadge.style.borderColor = isNight ? 'var(--neon-purple)' : '#3b82f6';
-      shiftBadge.style.background = isNight ? 'rgba(147, 51, 234, 0.2)' : 'rgba(59, 130, 246, 0.15)';
-      shiftBadge.style.color = isNight ? '#d8b4fe' : '#93c5fd';
+      shiftBadge.style.borderColor = isNight ? 'var(--neon-purple)' : 'var(--accent)';
+      shiftBadge.style.background = isNight ? 'rgba(var(--violet-rgb), 0.2)' : 'rgba(var(--accent-rgb), 0.15)';
+      shiftBadge.style.color = isNight ? 'var(--violet-soft)' : 'var(--accent-soft)';
     }
 
     const penaltyText = document.getElementById('penalty-warning-text');
@@ -650,7 +685,7 @@ const AppState = {
     document.getElementById('cal-current').innerText = current;
     const activeBurn = this.healthAdvisor?.biometrics?.active_calories || 0;
     if (activeBurn > 0) {
-      document.getElementById('cal-target').innerHTML = `${target} kcal <span style="font-size:10px; color:#10b981;">(+${activeBurn} Garmin)</span>`;
+      document.getElementById('cal-target').innerHTML = `${target} kcal <span style="font-size:10px; color:var(--success);">(+${activeBurn} Garmin)</span>`;
     } else {
       document.getElementById('cal-target').innerText = `${target} kcal`;
     }
@@ -720,11 +755,11 @@ const AppState = {
     if (remEl) {
       if (curWater >= tgtWater) {
         remEl.innerText = '🏆 יעד המים היומי הושלם בהצלחה!';
-        remEl.style.color = '#0A84FF';
+        remEl.style.color = 'var(--accent)';
       } else {
         const remaining = tgtWater - curWater;
         remEl.innerText = `נותרו ${remaining.toLocaleString()} מ״ל ליעד`;
-        remEl.style.color = '#94a3b8';
+        remEl.style.color = 'var(--text-3)';
       }
     }
 
@@ -739,7 +774,7 @@ const AppState = {
       } else {
         listEl.innerHTML = this.waterLogs.map(l => `
           <div class="water-log-chip">
-            <span class="water-log-bev">${l.beverage_icon || '💧'} ${l.beverage_name || 'מים'}</span>
+            <span class="water-log-bev">${l.beverage_icon || '💧'} ${this.escapeHtml(l.beverage_name || 'מים')}</span>
             <span class="water-log-time">🕒 ${l.timestamp || '--:--'}</span>
             <span class="water-log-vol">+${l.amount_ml} מ״ל</span>
             <button class="water-log-del-btn" onclick="AppState.deleteWaterLog('${l.id}')" title="מחק רישום זה">✕</button>
@@ -809,7 +844,7 @@ const AppState = {
           </div>
         </div>
         <div class="micro-track">
-          <div class="micro-fill" style="width: ${pct}%; ${m.suppBonus > 0 ? 'background: #8b5cf6;' : ''}"></div>
+          <div class="micro-fill" style="width: ${pct}%; ${m.suppBonus > 0 ? 'background: var(--violet);' : ''}"></div>
         </div>
       `;
       gridEl.appendChild(item);
@@ -830,7 +865,7 @@ const AppState = {
           entry.className = 'meal-entry';
           entry.innerHTML = `
             <div class="meal-entry-info">
-              <div class="meal-entry-name">${m.food_name} <span style="font-size:10px; color:var(--hud-cyan); font-family:var(--font-mono);">${m.timestamp || ''}</span></div>
+              <div class="meal-entry-name">${this.escapeHtml(m.food_name)} <span style="font-size:10px; color:var(--hud-cyan); font-family:var(--font-mono);">${m.timestamp || ''}</span></div>
               <div class="meal-entry-macros">
                 ${Math.round(m.calories)} קלוריות | חלבון: ${Math.round(m.protein)}g | פחמימה: ${Math.round(m.carbs)}g | שומן: ${Math.round(m.fats)}g
               </div>
@@ -846,7 +881,7 @@ const AppState = {
     if (suppListEl) {
       if (!this.supplements || this.supplements.length === 0) {
         suppListEl.innerHTML = `
-          <div style="padding:10px 14px; text-align:center; color:var(--text-dim); font-size:11.5px; background:rgba(255,255,255,0.02); border-radius:8px; border:1px dashed rgba(255,255,255,0.08);">
+          <div style="padding:10px 14px; text-align:center; color:var(--text-dim); font-size:11.5px; background:rgba(255, 255, 255, 0.02); border-radius:8px; border:1px dashed rgba(255, 255, 255, 0.08);">
             💊 טרם נלקחו תוספים היום. תוספים שנרשמים מחשבים מיקרו-נוטריאנטים ומחזקים את ה-Vitality Matrix!
           </div>
         `;
@@ -859,14 +894,14 @@ const AppState = {
         };
 
         suppListEl.innerHTML = this.supplements.map(item => `
-          <div class="meal-entry supp-overview-entry" style="border-right-color:#c084fc; background:rgba(147, 51, 234, 0.08);">
+          <div class="meal-entry supp-overview-entry" style="border-right-color:var(--violet); background:rgba(var(--violet-rgb), 0.08);">
             <div class="meal-entry-info">
-              <div class="meal-entry-name" style="color:#e9d5ff;">
+              <div class="meal-entry-name" style="color:var(--violet-soft);">
                 <span>${catIcons[item.category] || '🧪'}</span>
-                <strong>${item.name}</strong>
-                <span style="font-size:10px; color:#a855f7; font-family:var(--font-mono);">${item.dosage} • ${item.timestamp || ''}</span>
+                <strong>${this.escapeHtml(item.name)}</strong>
+                <span style="font-size:10px; color:var(--violet); font-family:var(--font-mono);">${item.dosage} • ${item.timestamp || ''}</span>
               </div>
-              <div class="meal-entry-macros" style="color:#c084fc; font-size:10.5px;">
+              <div class="meal-entry-macros" style="color:var(--violet); font-size:10.5px;">
                 ✓ חושב ב-Vitality Matrix • נותן EXP לאלכימיה ותובנות בריאות
               </div>
             </div>
@@ -891,23 +926,20 @@ const AppState = {
     }
     const foodName = targetMeal ? targetMeal.food_name : null;
 
-    // 1. Optimistic removal from this.meals: remove ALL occurrences of this food (including duplicates)
+    // 1. Optimistic removal of this exact entry only (other entries with the same name stay)
     if (this.meals) {
-      if (foodName) {
-        this.meals = this.meals.filter(m => m.food_name !== foodName && String(m.id) !== strId);
-      } else {
-        this.meals = this.meals.filter(m => String(m.id) !== strId);
-      }
+      this.meals = this.meals.filter(m => String(m.id) !== strId);
     }
+    const fluidName = foodName ? `${foodName.trim()} (נוזלים)` : null;
+    const removeFirst = (arr, pred) => {
+      const idx = arr.findIndex(pred);
+      if (idx >= 0) arr.splice(idx, 1);
+      return arr;
+    };
 
     // 2. Remove ANY associated fluid/water logs created by this meal
-    if (this.waterLogs && foodName) {
-      const fn = foodName.trim();
-      this.waterLogs = this.waterLogs.filter(w => {
-        const bn = (w.beverage_name || '').trim();
-        const isMatch = bn === `${fn} (נוזלים)` || bn === fn || bn.startsWith(fn);
-        return !isMatch;
-      });
+    if (this.waterLogs && fluidName) {
+      removeFirst(this.waterLogs, w => (w.beverage_name || '').trim() === fluidName);
     }
 
     // 3. Recalculate consumed water and macros directly from remaining items
@@ -920,19 +952,11 @@ const AppState = {
     }
 
     // 4. Clean up pending offline queue actions
-    if (this.offlineQueue && foodName) {
-      this.offlineQueue = this.offlineQueue.filter(act => {
-        if (act.endpoint === '/api/nutrition/log' && act.body) {
-          const b = typeof act.body === 'string' ? JSON.parse(act.body) : act.body;
-          if (b.food_name === foodName) return false;
-        }
-        if (act.endpoint === '/api/nutrition/water' && act.body) {
-          const b = typeof act.body === 'string' ? JSON.parse(act.body) : act.body;
-          const bn = b.beverage_name || '';
-          if (bn.includes(foodName)) return false;
-        }
-        return true;
-      });
+    const isPendingEntry = strId.startsWith('temp-') || strId.startsWith('off_');
+    if (this.offlineQueue && foodName && isPendingEntry) {
+      const bodyOf = act => (typeof act.body === 'string' ? JSON.parse(act.body) : act.body) || {};
+      removeFirst(this.offlineQueue, act => act.endpoint === '/api/nutrition/log' && act.body && bodyOf(act).food_name === foodName);
+      removeFirst(this.offlineQueue, act => act.endpoint === '/api/nutrition/water' && act.body && (bodyOf(act).beverage_name || '').trim() === fluidName);
       try {
         localStorage.setItem('solo_offline_queue', JSON.stringify(this.offlineQueue));
       } catch (e) {}
@@ -944,15 +968,11 @@ const AppState = {
       const snapRaw = localStorage.getItem('SOLO_HUNTER_SYSTEM_SNAPSHOT');
       if (snapRaw) {
         const snap = JSON.parse(snapRaw);
-        if (snap.daily_logs && foodName) {
-          snap.daily_logs = snap.daily_logs.filter(l => l.food_name !== foodName && String(l.id) !== strId);
+        if (snap.daily_logs) {
+          snap.daily_logs = snap.daily_logs.filter(l => String(l.id) !== strId);
         }
-        if (snap.water_logs && foodName) {
-          const fn = foodName.trim();
-          snap.water_logs = snap.water_logs.filter(w => {
-            const bn = (w.beverage_name || '').trim();
-            return !(bn === `${fn} (נוזלים)` || bn === fn || bn.startsWith(fn));
-          });
+        if (snap.water_logs && fluidName) {
+          removeFirst(snap.water_logs, w => (w.beverage_name || '').trim() === fluidName);
         }
         localStorage.setItem('SOLO_HUNTER_SYSTEM_SNAPSHOT', JSON.stringify(snap));
       }
@@ -967,12 +987,12 @@ const AppState = {
 
     // 8. Delete from server both by ID and by food_name
     try {
-      if (!strId.startsWith('off_') && !strId.startsWith('temp-')) {
+      if (!isPendingEntry) {
+        // Server deletes this row and its single linked fluid entry
         await fetch(`/api/nutrition/log/${strId}`, { method: 'DELETE' });
-      }
-      if (foodName) {
+      } else if (foodName) {
+        // Entry never got a server id: remove one row by name (server deletes at most one)
         await fetch(`/api/nutrition/log?name=${encodeURIComponent(foodName)}&date=${encodeURIComponent(this.shiftDate || '')}`, { method: 'DELETE' });
-        await fetch(`/api/nutrition/water?name=${encodeURIComponent(foodName)}&date=${encodeURIComponent(this.shiftDate || '')}`, { method: 'DELETE' });
       }
     } catch (e) {
       console.warn('Delete meal server call:', e);
@@ -1432,7 +1452,7 @@ const AppState = {
           const div = document.createElement('div');
           div.className = 'food-result-item';
           div.innerHTML = `
-            <span class="food-res-name">${item.name_he || item.name}</span>
+            <span class="food-res-name">${this.escapeHtml(item.name_he || item.name)}</span>
             <span class="food-res-meta">${item.calories} קלוריות | P: ${item.protein}g</span>
           `;
           div.addEventListener('click', () => {
@@ -1562,7 +1582,7 @@ const AppState = {
 
     const previewEl = document.getElementById('staging-calc-preview');
     if (previewEl) {
-      previewEl.innerHTML = `סה"כ: <strong>${totalGrams} גרם</strong> (${amount} ${unitLabel}) • <span style="color:#0A84FF;">${calcCal} קק"ל</span> | חלבון: <span style="color:#10b981;">${calcP}g</span> | פחמימה: ${calcC}g | שומן: ${calcF}g`;
+      previewEl.innerHTML = `סה"כ: <strong>${totalGrams} גרם</strong> (${amount} ${unitLabel}) • <span style="color:var(--accent);">${calcCal} קק"ל</span> | חלבון: <span style="color:var(--success);">${calcP}g</span> | פחמימה: ${calcC}g | שומן: ${calcF}g`;
     }
   },
 
@@ -1760,7 +1780,7 @@ const AppState = {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+      .replace(/'/g, '&var(--accent);');
   },
 
   // First-Time Awakening Onboarding Logic
@@ -2167,13 +2187,13 @@ const AppState = {
       if (stream) {
         const errBubble = document.createElement('div');
         errBubble.className = 'chat-bubble ai-msg';
-        errBubble.style.borderColor = '#ef4444';
+        errBubble.style.borderColor = 'var(--danger)';
         errBubble.innerHTML = `
           <div class="chat-msg-header">
-            <span class="chat-sender-name" style="color:#f87171;">⚠️ SYSTEM ERROR</span>
+            <span class="chat-sender-name" style="color:var(--danger);">⚠️ SYSTEM ERROR</span>
             <span class="chat-time-tag">${timeStr}</span>
           </div>
-          <div class="chat-msg-body" style="color:#fca5a5;">
+          <div class="chat-msg-body" style="color:var(--danger-soft);">
             אירעה שגיאה בעיבוד היעד: ${this.escapeHtml(err.message)}.<br>
             נסה לנסח מחדש או לבדוק את הנתונים.
           </div>
@@ -2399,7 +2419,7 @@ const AppState = {
 
     stream.innerHTML = this.aiConsultHistory.map(msg => {
       const isUser = msg.sender === 'user';
-      const timeStr = msg.created_at ? new Date(msg.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+      const timeStr = msg.created_at ? this.parseServerUtc(msg.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : '';
       let recsHtml = '';
       if (msg.recommendations && msg.recommendations.length > 0) {
         recsHtml = `
@@ -2533,12 +2553,12 @@ const AppState = {
       if (stream) {
         const errBubble = document.createElement('div');
         errBubble.className = 'chat-bubble ai-msg';
-        errBubble.style.borderColor = '#ef4444';
+        errBubble.style.borderColor = 'var(--danger)';
         errBubble.innerHTML = `
           <div class="chat-msg-header">
-            <span class="chat-sender-name" style="color:#ef4444;">⚠️ SYSTEM ERROR</span>
+            <span class="chat-sender-name" style="color:var(--danger);">⚠️ SYSTEM ERROR</span>
           </div>
-          <div class="chat-msg-body" style="color:#fca5a5;">
+          <div class="chat-msg-body" style="color:var(--danger-soft);">
             שגיאה בהתייעצות: ${this.escapeHtml(err.message)}
           </div>
         `;
@@ -2868,14 +2888,14 @@ const AppState = {
     if (badgeEl) {
       if (data.is_personalized) {
         badgeEl.innerText = `🎯 נלמד מ-${data.unique_foods_learned} מאכלים`;
-        badgeEl.style.borderColor = '#10b981';
-        badgeEl.style.color = '#34d399';
-        badgeEl.style.background = 'rgba(16,185,129,0.12)';
+        badgeEl.style.borderColor = 'var(--success)';
+        badgeEl.style.color = 'var(--success)';
+        badgeEl.style.background = 'rgba(var(--success-rgb), 0.12)';
       } else {
         badgeEl.innerText = '🌱 מצב למידה ראשוני';
-        badgeEl.style.borderColor = '#8b5cf6';
-        badgeEl.style.color = '#c084fc';
-        badgeEl.style.background = 'rgba(139,92,246,0.12)';
+        badgeEl.style.borderColor = 'var(--violet)';
+        badgeEl.style.color = 'var(--violet)';
+        badgeEl.style.background = 'rgba(var(--violet-rgb), 0.12)';
       }
     }
 
@@ -2894,7 +2914,7 @@ const AppState = {
         const grams = Math.round((f.serving_size_g || 100) * (f.serving_count || 1));
         return `
           <div class="rec-food-row">
-            <span class="rec-food-name">▪️ ${f.food_name}</span>
+            <span class="rec-food-name">▪️ ${this.escapeHtml(f.food_name)}</span>
             <span class="rec-food-detail">${grams}g • ${Math.round(f.calories)} kcal • ${f.protein}g חלבון</span>
           </div>
         `;
@@ -3191,13 +3211,13 @@ const AppState = {
 
     const toast = document.createElement('div');
     toast.className = `system-toast ${type}`;
-    const borderColor = type === 'error' ? 'rgba(239,68,68,0.9)'
-      : type === 'success' ? 'rgba(16,185,129,0.9)'
-      : 'rgba(10,132,255,0.9)';
-    const glowColor = type === 'error' ? 'rgba(239,68,68,0.4)'
-      : type === 'success' ? 'rgba(16,185,129,0.4)'
-      : 'rgba(10,132,255,0.4)';
-    toast.style.cssText = `background:rgba(9,19,38,0.95); border:1.5px solid ${borderColor}; border-radius:10px; padding:10px 16px; color:#ffffff; font-size:12px; font-weight:800; box-shadow:0 0 20px ${glowColor}; text-align:center; backdrop-filter:blur(8px); transition:all 0.3s ease; opacity:0; transform:translateY(10px); pointer-events:auto;`;
+    const borderColor = type === 'error' ? 'rgba(var(--danger-rgb), 0.9)'
+      : type === 'success' ? 'rgba(var(--success-rgb), 0.9)'
+      : 'rgba(var(--accent-rgb), 0.9)';
+    const glowColor = type === 'error' ? 'rgba(var(--danger-rgb), 0.4)'
+      : type === 'success' ? 'rgba(var(--success-rgb), 0.4)'
+      : 'rgba(var(--accent-rgb), 0.4)';
+    toast.style.cssText = `background:rgba(var(--accent-deep-rgb), 0.95); border:1.5px solid ${borderColor}; border-radius:10px; padding:10px 16px; color:#fff; font-size:12px; font-weight:800; box-shadow:0 0 20px ${glowColor}; text-align:center; backdrop-filter:blur(8px); transition:all 0.3s ease; opacity:0; transform:translateY(10px); pointer-events:auto;`;
     toast.innerText = message;
 
     container.appendChild(toast);
@@ -3278,7 +3298,7 @@ const AppState = {
     }
     if (badgeEl) {
       badgeEl.innerText = '● סנכרון מקומי פעיל';
-      badgeEl.style.color = '#34d399';
+      badgeEl.style.color = 'var(--success)';
     }
   },
 
@@ -3302,17 +3322,13 @@ const AppState = {
       const hasMeaningfulData = (snapProfile.level && snapProfile.level > 1) || totalSnapRecords > 0;
       if (!hasMeaningfulData) return;
 
-      // Probe server with client date
-      const clientDate = this.getClientDateStr();
-      const res = await fetch(`/api/nutrition/today?client_date=${clientDate}`);
+      // Probe the whole server (all dates), not just today: an empty morning is NOT an empty server.
+      const res = await fetch('/api/system/instance');
       if (!res.ok) return;
-      const srvData = await res.json();
-      const srvMeals = srvData.meals || [];
-      const srvWater = srvData.water_logs || [];
-      const srvProfile = srvData.profile || {};
+      const inst = await res.json();
 
-      // If server is clean slate (fresh container restart) while browser has stored history:
-      if (srvMeals.length === 0 && srvWater.length === 0 && (srvProfile.level || 1) <= 1 && totalSnapRecords > 0) {
+      // Only auto-restore onto a genuinely empty fresh instance (container restart / redeploy)
+      if (inst && inst.is_empty === true && totalSnapRecords > 0) {
         console.log('Detected fresh server instance with existing browser snapshot. Auto-restoring database...');
         await this.restoreFromLocalSnapshot(true);
       }
@@ -3615,6 +3631,7 @@ const AppState = {
       this.quests = [];
       this.totalWorkouts = 0;
       this.activePenalty = null;
+      this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
       this.healthAdvisor = null;
       this.achievementsSummary = null;
       if (this.consumed) {
@@ -3883,8 +3900,8 @@ const AppState = {
 
         // If not found by any engine
         statusEl.innerHTML = `
-          <div style="color:#f87171; font-weight:700;">❌ לא זוהה ברקוד בבירור בתמונה</div>
-          <div style="font-size:11px; color:#cbd5e1; margin-top:4px;">
+          <div style="color:var(--danger); font-weight:700;">❌ לא זוהה ברקוד בבירור בתמונה</div>
+          <div style="font-size:11px; color:var(--text-2); margin-top:4px;">
             נסה לצלם שוב כשהברקוד קרוב ומואר, או הקלד את מספרי הברקוד למטה.
           </div>
         `;
@@ -4411,18 +4428,18 @@ const AppState = {
       }
 
       container.innerHTML = `
-        <div class="attent-buff-card" style="${!isAct ? 'border-color:rgba(168,85,247,0.4); background:rgba(9,19,38,0.7);' : ''}">
+        <div class="attent-buff-card" style="${!isAct ? 'border-color:rgba(var(--violet-rgb), 0.4); background:rgba(var(--accent-deep-rgb), 0.7);' : ''}">
           <div class="attent-header-row">
             <div class="attent-title-wrap">
               <span class="attent-pill-badge" style="${!isAct ? 'opacity:0.7;' : ''}">💊</span>
               <div>
-                <div class="attent-buff-title" style="${!isAct ? 'color:#c084fc;' : ''}">${titleText}</div>
+                <div class="attent-buff-title" style="${!isAct ? 'color:var(--violet);' : ''}">${titleText}</div>
                 <div class="attent-buff-sub">${subText}</div>
               </div>
             </div>
             <div style="display:flex; gap:6px; align-items:center;">
-              <button type="button" class="attent-cancel-btn" onclick="AppState.openAttentModal()" style="border-color:#a855f7; color:#f3e8ff; background:rgba(168,85,247,0.35); font-weight:800;" title="הוסף מנת בוסטר נוספת">➕ מנה נוספת</button>
-              <button type="button" class="attent-cancel-btn" onclick="AppState.openAttentModal()" style="border-color:#c084fc; color:#f3e8ff; background:rgba(168,85,247,0.18);" title="נהל או מחק מנות">📋 ניהול</button>
+              <button type="button" class="attent-cancel-btn" onclick="AppState.openAttentModal()" style="border-color:var(--violet); color:var(--text-1); background:rgba(var(--violet-rgb), 0.35); font-weight:800;" title="הוסף מנת בוסטר נוספת">➕ מנה נוספת</button>
+              <button type="button" class="attent-cancel-btn" onclick="AppState.openAttentModal()" style="border-color:var(--violet); color:var(--text-1); background:rgba(var(--violet-rgb), 0.18);" title="נהל או מחק מנות">📋 ניהול</button>
               <button type="button" class="attent-cancel-btn" onclick="AppState.cancelAttent()" title="נקה את כל מנות היום">✕</button>
             </div>
           </div>
@@ -4445,11 +4462,11 @@ const AppState = {
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:18px;">💊</span>
             <div>
-              <span style="font-size:12px; font-weight:700; color:#e9d5ff;">מעקב אטנט ופוקוס (Attent)</span>
+              <span style="font-size:12px; font-weight:700; color:var(--violet-soft);">מעקב אטנט ופוקוס (Attent)</span>
               <span style="font-size:10px; color:var(--text-secondary); display:block;">נטלת אטנט היום? לחץ כאן לבחירת מינון (10, 15, 20, 30mg), שעה ורישום בוסטרים</span>
             </div>
           </div>
-          <button type="button" class="badge-button" onclick="event.stopPropagation(); AppState.openAttentModal();" style="background:rgba(168,85,247,0.25); border:1px solid #c084fc; color:#f3e8ff; font-size:11px; padding:6px 12px; border-radius:6px; cursor:pointer;">
+          <button type="button" class="badge-button" onclick="event.stopPropagation(); AppState.openAttentModal();" style="background:rgba(var(--violet-rgb), 0.25); border:1px solid var(--violet); color:var(--text-1); font-size:11px; padding:6px 12px; border-radius:6px; cursor:pointer;">
             + רשום נטילה
           </button>
         </div>
@@ -4581,6 +4598,7 @@ const AppState = {
       });
       const data = await res.json();
       if (data.data) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.data;
         this.renderAll();
         sfx.playLevelUp();
@@ -4657,6 +4675,7 @@ const AppState = {
         });
         const data = await res.json();
         if (data.data) {
+          this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
           this.healthAdvisor = data.data;
           this.renderAll();
           sfx.playLevelUp();
@@ -4726,9 +4745,9 @@ const AppState = {
 
       const hud = document.getElementById('garmin-hud-card');
       if (hud) {
-        hud.style.boxShadow = '0 0 35px rgba(10, 132, 255, 0.6)';
+        hud.style.boxShadow = '0 0 35px rgba(var(--accent-rgb), 0.6)';
         setTimeout(() => {
-          hud.style.boxShadow = '0 0 20px rgba(10, 132, 255, 0.15)';
+          hud.style.boxShadow = '0 0 20px rgba(var(--accent-rgb), 0.15)';
         }, 1200);
       }
 
@@ -4822,11 +4841,11 @@ const AppState = {
     const src = document.getElementById('garmin-source-badge');
     const btBtn = document.getElementById('garmin-bt-btn');
     const btStatus = document.getElementById('garmin-bt-live-status');
-    if (ind) { ind.className = 'garmin-status-indicator online'; ind.style.color = '#10b981'; }
+    if (ind) { ind.className = 'garmin-status-indicator online'; ind.style.color = 'var(--success)'; }
     if (txt) txt.innerText = `${name || 'Garmin'}: שידור חי`;
-    if (src) { src.innerText = 'BLUETOOTH LIVE'; src.style.background = 'rgba(16,185,129,0.2)'; src.style.color = '#34d399'; }
-    if (btBtn) { btBtn.innerText = '🟢 בלוטות\' מחובר'; btBtn.style.color = '#34d399'; }
-    if (btStatus) btStatus.innerHTML = `<span style="color:#34d399;">🟢 מחובר בהצלחה אל ${name || 'שעון Garmin'}! דופק מוזרם בשידור חי.</span>`;
+    if (src) { src.innerText = 'BLUETOOTH LIVE'; src.style.background = 'rgba(var(--success-rgb), 0.2)'; src.style.color = 'var(--success)'; }
+    if (btBtn) { btBtn.innerText = '🟢 בלוטות\' מחובר'; btBtn.style.color = 'var(--success)'; }
+    if (btStatus) btStatus.innerHTML = `<span style="color:var(--success);">🟢 מחובר בהצלחה אל ${name || 'שעון Garmin'}! דופק מוזרם בשידור חי.</span>`;
   },
 
   onBluetoothGarminDisconnected() {
@@ -4941,6 +4960,7 @@ const AppState = {
       });
       const data = await res.json();
       if (data.data) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.data;
         this.renderAll();
         sfx.playSystemNotification();
@@ -4998,15 +5018,15 @@ const AppState = {
           const statusText = isAct ? `⚡ פעיל (נותרו ${d.remaining_hours.toFixed(1)} שעות)` : `⏱️ הסתיים`;
           const contextText = d.notes ? `• ${d.notes}` : (idx === 0 ? '• מנה 1' : `• בוסטר #${idx+1}`);
           return `
-            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.04); border:1px solid rgba(192,132,252,0.25); border-radius:8px; padding:7px 10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255, 255, 255, 0.04); border:1px solid rgba(var(--violet-rgb), 0.25); border-radius:8px; padding:7px 10px;">
               <div style="display:flex; align-items:center; gap:8px;">
-                <span style="background:#7c3aed; color:#ffffff; font-size:11px; font-weight:800; padding:2px 7px; border-radius:5px;">${d.dose_mg}mg</span>
+                <span style="background:var(--violet); color:#fff; font-size:11px; font-weight:800; padding:2px 7px; border-radius:5px;">${d.dose_mg}mg</span>
                 <div style="display:flex; flex-direction:column;">
-                  <span style="font-size:12px; font-weight:700; color:#ffffff;">שעה: ${d.timestamp} <span style="font-size:10px; color:#c084fc;">${contextText}</span></span>
+                  <span style="font-size:12px; font-weight:700; color:#fff;">שעה: ${d.timestamp} <span style="font-size:10px; color:var(--violet);">${contextText}</span></span>
                   <span style="font-size:10px; color:${isAct ? 'var(--hud-cyan)' : 'var(--text-dim)'};">${statusText}</span>
                 </div>
               </div>
-              <button type="button" onclick="AppState.deleteAttentDose(${d.id})" style="background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); color:#fca5a5; font-size:12px; border-radius:5px; padding:3px 8px; cursor:pointer;" title="מחק מנה זו">
+              <button type="button" onclick="AppState.deleteAttentDose(${d.id})" style="background:rgba(var(--danger-rgb), 0.15); border:1px solid rgba(var(--danger-rgb), 0.4); color:var(--danger-soft); font-size:12px; border-radius:5px; padding:3px 8px; cursor:pointer;" title="מחק מנה זו">
                 🗑️
               </button>
             </div>
@@ -5093,6 +5113,7 @@ const AppState = {
         throw new Error(data.error || 'שגיאת שרת ברישום אטנט');
       }
       if (data.data) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.data;
         this.renderAll();
         sfx.playPotion();
@@ -5153,6 +5174,7 @@ const AppState = {
         throw new Error(data.error || 'שגיאת שרת במחיקת מנה');
       }
       if (data.data) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.data;
         this.renderAll();
         sfx.playSystemNotification();
@@ -5301,17 +5323,17 @@ const AppState = {
     (data.items || []).forEach((item, idx) => {
       const conf = item.confidence === 'high' ? '🟢' : item.confidence === 'medium' ? '🟡' : '🔴';
       const card = document.createElement('div');
-      card.style.cssText = 'background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px; display:flex; align-items:center; gap:12px;';
+      card.style.cssText = 'background:rgba(255, 255, 255, 0.04); border:1px solid rgba(255, 255, 255, 0.08); border-radius:10px; padding:12px; display:flex; align-items:center; gap:12px;';
       card.innerHTML = `
         <div style="flex:1;">
-          <div style="font-weight:600; font-size:14px;">${conf} ${item.name_he || item.name_en}</div>
+          <div style="font-weight:600; font-size:14px;">${conf} ${this.escapeHtml(item.name_he || item.name_en)}</div>
           <div style="font-size:11px; color:var(--text-dim); margin-top:3px;">
             ~${item.estimated_grams}g · ${item.calories} קל' · P:${item.protein}g · C:${item.carbs}g · F:${item.fats}g
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
           <input type="number" value="${item.estimated_grams}" min="1" step="5"
-            style="width:62px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; color:#fff; padding:4px 6px; font-size:12px; text-align:center;"
+            style="width:62px; background:rgba(255, 255, 255, 0.06); border:1px solid rgba(255, 255, 255, 0.15); border-radius:6px; color:#fff; padding:4px 6px; font-size:12px; text-align:center;"
             onchange="AppState.updateVisionItemGrams(${idx}, this.value)"
             title="שנה כמות בגרמים">
           <span style="font-size:10px; color:var(--text-dim);">g</span>
@@ -5326,12 +5348,12 @@ const AppState = {
     const tca = data.total_carbs || 0;
     const tf = data.total_fats || 0;
     totalsEl.innerHTML = `
-      <div style="font-size:13px; font-weight:700; color:#10b981; margin-bottom:6px;">סה"כ ארוחה:</div>
+      <div style="font-size:13px; font-weight:700; color:var(--success); margin-bottom:6px;">סה"כ ארוחה:</div>
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:8px; text-align:center;">
-        <div><div style="font-size:18px; font-weight:700; color:#f59e0b;">${Math.round(tc)}</div><div style="font-size:10px; color:var(--text-dim);">קלוריות</div></div>
-        <div><div style="font-size:18px; font-weight:700; color:#60a5fa;">${tp.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">חלבון</div></div>
-        <div><div style="font-size:18px; font-weight:700; color:#a78bfa;">${tca.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">פחמימות</div></div>
-        <div><div style="font-size:18px; font-weight:700; color:#f472b6;">${tf.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">שומן</div></div>
+        <div><div style="font-size:18px; font-weight:700; color:var(--gold);">${Math.round(tc)}</div><div style="font-size:10px; color:var(--text-dim);">קלוריות</div></div>
+        <div><div style="font-size:18px; font-weight:700; color:var(--accent);">${tp.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">חלבון</div></div>
+        <div><div style="font-size:18px; font-weight:700; color:var(--violet);">${tca.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">פחמימות</div></div>
+        <div><div style="font-size:18px; font-weight:700; color:var(--violet);">${tf.toFixed(1)}</div><div style="font-size:10px; color:var(--text-dim);">שומן</div></div>
       </div>
     `;
 
@@ -5434,6 +5456,7 @@ const AppState = {
         throw new Error(data.error || 'שגיאת שרת בביטול אטנט');
       }
       if (data.data) {
+        this._garminPollSeq = (this._garminPollSeq || 0) + 1; // invalidate in-flight poll
         this.healthAdvisor = data.data;
         this.renderAll();
         sfx.playSystemNotification();
@@ -5551,9 +5574,9 @@ const AppState = {
 
       if (dayData && dayData.has_data) {
         if (dayData.daily_score >= 80) {
-          scoreDotHtml = `<span class="cal-day-score-dot" style="background:#10b981;" title="ציון יום: ${dayData.daily_score}"></span>`;
+          scoreDotHtml = `<span class="cal-day-score-dot" style="background:var(--success);" title="ציון יום: ${dayData.daily_score}"></span>`;
         } else if (dayData.daily_score >= 50) {
-          scoreDotHtml = `<span class="cal-day-score-dot" style="background:#f59e0b;" title="ציון יום: ${dayData.daily_score}"></span>`;
+          scoreDotHtml = `<span class="cal-day-score-dot" style="background:var(--gold);" title="ציון יום: ${dayData.daily_score}"></span>`;
         }
 
         if (dayData.has_attent) {
@@ -5634,7 +5657,7 @@ const AppState = {
         <div class="cal-detail-grid">
           <div class="cal-detail-box">
             <div class="cal-detail-box-title"><span>💊</span> אטנט / Attent</div>
-            <div class="cal-detail-box-val" style="color:#c084fc;">
+            <div class="cal-detail-box-val" style="color:var(--violet);">
               ${attentLog ? `${attentLog.dose_mg}mg` : 'יום חופש (Drug Holiday)'}
             </div>
             <div class="cal-detail-box-sub">
@@ -5654,7 +5677,7 @@ const AppState = {
 
           <div class="cal-detail-box">
             <div class="cal-detail-box-title"><span>💧</span> מאזן מים</div>
-            <div class="cal-detail-box-val" style="color:#0A84FF;">
+            <div class="cal-detail-box-val" style="color:var(--accent);">
               ${data.total_water_ml || 0} ml
             </div>
             <div class="cal-detail-box-sub">
@@ -5664,7 +5687,7 @@ const AppState = {
 
           <div class="cal-detail-box">
             <div class="cal-detail-box-title"><span>⌚</span> Garmin Venu 4</div>
-            <div class="cal-detail-box-val" style="color:#34d399;">
+            <div class="cal-detail-box-val" style="color:var(--success);">
               ${data.garmin ? `${data.garmin.sleep_hours || 0}h שינה • ${data.garmin.steps || 0} צעדים` : 'ללא סנכרון'}
             </div>
             <div class="cal-detail-box-sub">
@@ -5674,12 +5697,12 @@ const AppState = {
         </div>
 
         ${data.workouts && data.workouts.length > 0 ? `
-          <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.06);">
-            <div style="font-size:11px; font-weight:800; color:#e2e8f0; margin-bottom:4px;">⚔️ אימונים שבוצעו (${data.workouts.length}):</div>
+          <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255, 255, 255, 0.06);">
+            <div style="font-size:11px; font-weight:800; color:var(--text-2); margin-bottom:4px;">⚔️ אימונים שבוצעו (${data.workouts.length}):</div>
             <div style="display:flex; flex-direction:column; gap:4px;">
               ${data.workouts.map(w => `
-                <div style="font-size:11px; color:var(--text-secondary); background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:4px;">
-                  <strong style="color:#f1f5f9;">${w.title}</strong> • ${w.duration_min} דק׳ • ${w.calories_burned} קק"ל
+                <div style="font-size:11px; color:var(--text-secondary); background:rgba(0, 0, 0, 0.2); padding:4px 8px; border-radius:4px;">
+                  <strong style="color:var(--text-1);">${w.title}</strong> • ${w.duration_min} דק׳ • ${w.calories_burned} קק"ל
                 </div>
               `).join('')}
             </div>
@@ -5687,12 +5710,12 @@ const AppState = {
         ` : ''}
 
         ${data.meals && data.meals.length > 0 ? `
-          <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.06);">
-            <div style="font-size:11px; font-weight:800; color:#e2e8f0; margin-bottom:4px;">🍽️ ארוחות שנרשמו (${data.meals.length}):</div>
+          <div style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255, 255, 255, 0.06);">
+            <div style="font-size:11px; font-weight:800; color:var(--text-2); margin-bottom:4px;">🍽️ ארוחות שנרשמו (${data.meals.length}):</div>
             <div style="display:flex; flex-wrap:wrap; gap:4px;">
               ${data.meals.map(m => `
-                <span style="font-size:10px; color:#cbd5e1; background:rgba(255,255,255,0.05); padding:2px 6px; border-radius:4px;">
-                  ${m.food_name} (${Math.round(m.calories)} kcal)
+                <span style="font-size:10px; color:var(--text-2); background:rgba(255, 255, 255, 0.05); padding:2px 6px; border-radius:4px;">
+                  ${this.escapeHtml(m.food_name)} (${Math.round(m.calories)} kcal)
                 </span>
               `).join('')}
             </div>
@@ -6115,7 +6138,7 @@ const AppState = {
 
     if (!this.supplements || this.supplements.length === 0) {
       list.innerHTML = `
-        <div style="padding:14px; text-align:center; color:var(--text-dim); font-size:12px; background:rgba(255,255,255,0.02); border-radius:8px; border:1px dashed rgba(255,255,255,0.08);">
+        <div style="padding:14px; text-align:center; color:var(--text-dim); font-size:12px; background:rgba(255, 255, 255, 0.02); border-radius:8px; border:1px dashed rgba(255, 255, 255, 0.08);">
           💊 טרם נרשמו ויטמינים או תוספים להיום. לחץ על הלחצנים המהירים למעלה לרישום בלחיצה אחת!
         </div>
       `;
@@ -6134,7 +6157,7 @@ const AppState = {
         <div class="supp-item-left">
           <span class="supp-item-icon">${catIcons[item.category] || '🧪'}</span>
           <div>
-            <div class="supp-item-name">${item.name}</div>
+            <div class="supp-item-name">${this.escapeHtml(item.name)}</div>
             <div class="supp-item-dosage">${item.dosage} ${item.unit && item.unit !== 'dose' ? item.unit : ''} • ${item.timestamp || ''}</div>
           </div>
         </div>
@@ -6287,14 +6310,14 @@ const AppState = {
     if (scoreCard) {
       const score = d.composite_score || 80;
       if (score >= 80) {
-        scoreCard.style.borderColor = 'rgba(16,185,129,0.4)';
+        scoreCard.style.borderColor = 'rgba(var(--success-rgb), 0.4)';
         if (scoreValEl) scoreValEl.style.color = 'var(--neon-green)';
       } else if (score >= 60) {
-        scoreCard.style.borderColor = 'rgba(245,158,11,0.4)';
-        if (scoreValEl) scoreValEl.style.color = '#fbbf24';
+        scoreCard.style.borderColor = 'rgba(var(--gold-rgb), 0.4)';
+        if (scoreValEl) scoreValEl.style.color = 'var(--gold)';
       } else {
-        scoreCard.style.borderColor = 'rgba(239,68,68,0.4)';
-        if (scoreValEl) scoreValEl.style.color = '#f87171';
+        scoreCard.style.borderColor = 'rgba(var(--danger-rgb), 0.4)';
+        if (scoreValEl) scoreValEl.style.color = 'var(--danger)';
       }
     }
 
@@ -6379,7 +6402,7 @@ const AppState = {
           <div class="debrief-item-desc">
             <strong>ממצא מפתח:</strong> ${c.finding}
           </div>
-          <div style="font-size:11px; color:#0A84FF; margin-top:4px;">
+          <div style="font-size:11px; color:var(--accent); margin-top:4px;">
             <strong>יישום במערכת:</strong> ${c.system_application}
           </div>
         </div>
@@ -6873,11 +6896,11 @@ const AppState = {
     if (daysList && data.daily_records) {
       daysList.innerHTML = data.daily_records.map(r => `
         <div class="weekly-day-row">
-          <span style="font-weight:700; color:#94a3b8; font-size:11px;">${r.date.slice(5)}</span>
-          <span style="color:#e2e8f0; font-size:11px;">🔥 ${Math.round(r.calories)} קק״ל</span>
-          <span style="color:#0A84FF; font-weight:700; font-size:11px;">🥩 ${Math.round(r.protein)}g חלבון</span>
-          <span style="color:#60a5fa; font-size:11px;">💧 ${r.water_ml}ml</span>
-          <span style="color:#64748b; font-size:10px;">${r.meal_count} ארוחות</span>
+          <span style="font-weight:700; color:var(--text-3); font-size:11px;">${r.date.slice(5)}</span>
+          <span style="color:var(--text-2); font-size:11px;">🔥 ${Math.round(r.calories)} קק״ל</span>
+          <span style="color:var(--accent); font-weight:700; font-size:11px;">🥩 ${Math.round(r.protein)}g חלבון</span>
+          <span style="color:var(--accent); font-size:11px;">💧 ${r.water_ml}ml</span>
+          <span style="color:var(--text-4); font-size:10px;">${r.meal_count} ארוחות</span>
         </div>
       `).join('');
     }

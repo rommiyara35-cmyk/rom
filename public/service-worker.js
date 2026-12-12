@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solo-system-v47';
+const CACHE_NAME = 'solo-system-v48';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

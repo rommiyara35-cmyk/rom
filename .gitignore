@@ -5,3 +5,5 @@ __pycache__/
 cert.pem
 key.pem
 .env
+*.db-wal
+*.db-shm

@@ -7,13 +7,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="The System">
   <meta name="format-detection" content="telephone=no">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#05070b">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <title>Solo Leveling | The System</title>
-  <link rel="stylesheet" href="/styles.css?v=35">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=48">
   <!-- ZXing Industry-Standard Multi-Format Barcode Scanner (EAN-13, EAN-8, UPC, Code 128) -->
   <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js"></script>
 </head>
@@ -51,8 +54,8 @@
           <span id="offline-badge-text">אופליין (<span id="offline-queue-count">0</span>)</span>
         </div>
         <button aria-label="החלף בין משמרת יום למשמרת לילה" id="shift-toggle-btn" class="hud-btn-icon" onclick="AppState.toggleShiftMode()" title="החלף בין משמרת יום למשמרת לילה">☀️</button>
-        <button aria-label="לוח שנה ומעקב היסטורי כרוני" id="calendar-toggle-btn" class="hud-btn-icon" onclick="AppState.openCalendarModal()" title="לוח שנה ומעקב היסטורי כרוני" style="border-color:rgba(10, 132, 255,0.4); color:#0A84FF;">📅</button>
-        <button aria-label="מבדק התעוררות וצ'אט יעדים עם AI" id="awakening-hud-btn" class="hud-btn-icon" onclick="AppState.openFirstTimeAwakening(true)" title="מבדק התעוררות וצ'אט יעדים עם AI" style="border-color:rgba(10, 132, 255,0.5); color:#0A84FF;">⚡</button>
+        <button aria-label="לוח שנה ומעקב היסטורי כרוני" id="calendar-toggle-btn" class="hud-btn-icon" onclick="AppState.openCalendarModal()" title="לוח שנה ומעקב היסטורי כרוני" style="border-color:rgba(var(--accent-rgb), 0.4); color:var(--accent);">📅</button>
+        <button aria-label="מבדק התעוררות וצ'אט יעדים עם AI" id="awakening-hud-btn" class="hud-btn-icon" onclick="AppState.openFirstTimeAwakening(true)" title="מבדק התעוררות וצ'אט יעדים עם AI" style="border-color:rgba(var(--accent-rgb), 0.5); color:var(--accent);">⚡</button>
         <button aria-label="הגדרות, סנכרון וגיבוי" id="settings-hud-btn" class="hud-btn-icon" onclick="AppState.openModal('settings-modal')" title="הגדרות, סנכרון וגיבוי">⚙️</button>
       </div>
     </header>
@@ -290,7 +293,7 @@
               <span class="quest-tag">DAILY QUEST</span>
               <span class="quest-main-title">The Preparation to Become Strong</span>
             </div>
-            <span id="shift-badge" class="quest-tag" style="background:rgba(59,130,246,0.15); border-color:#3b82f6; font-size:10px;">☀️ משמרת יום</span>
+            <span id="shift-badge" class="quest-tag" style="background:rgba(var(--accent-rgb), 0.15); border-color:var(--accent); font-size:10px;">☀️ משמרת יום</span>
           </div>
 
           <div class="penalty-warning">
@@ -403,8 +406,8 @@
         <section class="water-hud-section" id="water-hud-section">
           <div class="section-title-wrap">
             <div style="display:flex; align-items:center; gap:6px;">
-              <span class="section-title" style="color:#0A84FF;">מעקב מים והידרציית צייד (Hydration HUD)</span>
-              <span id="water-pct-badge" class="quest-tag" style="background:rgba(10, 132, 255,0.15); border-color:#0A84FF; color:#0A84FF; font-size:10px;">0%</span>
+              <span class="section-title" style="color:var(--accent);">מעקב מים והידרציית צייד (Hydration HUD)</span>
+              <span id="water-pct-badge" class="quest-tag" style="background:rgba(var(--accent-rgb), 0.15); border-color:var(--accent); color:var(--accent); font-size:10px;">0%</span>
             </div>
             <button class="water-undo-btn" onclick="AppState.undoWater()" title="בטל רישום מים אחרון">↩️ בטל אחרון</button>
           </div>
@@ -493,7 +496,7 @@
           <div class="section-title-wrap">
             <div style="display:flex; align-items:center; gap:8px;">
               <span class="section-title" style="color:var(--hud-cyan);">הצעות ארוחה מותאמות אישית (Adaptive Meals)</span>
-              <span id="meal-learning-badge" class="quest-tag" style="background:rgba(124,58,237,0.15); border-color:#8b5cf6; color:#c084fc; font-size:10px;">טוען...</span>
+              <span id="meal-learning-badge" class="quest-tag" style="background:rgba(var(--violet-rgb), 0.15); border-color:var(--violet); color:var(--violet); font-size:10px;">טוען...</span>
             </div>
             <button type="button" class="water-undo-btn" onclick="AppState.loadMealRecommendations(true)" title="רענן הצעות">🔄 רענן</button>
           </div>
@@ -526,15 +529,15 @@
             </div>
             <!-- Camera / AI recognition button -->
             <button aria-label="זיהוי מזון מתמונה" id="food-camera-btn" onclick="AppState.openFoodCamera()" title="זיהוי מזון מתמונה" style="
-              background: #7c3aed;
-              border: 1px solid #7c3aed;
+              background: var(--violet);
+              border: 1px solid var(--violet);
               border-radius: 10px;
               color: #fff;
               font-size: 18px;
               width: 44px; height: 44px;
               display: flex; align-items: center; justify-content: center;
               cursor: pointer; flex-shrink: 0;
-              box-shadow: 0 0 12px rgba(124,58,237,0.5);
+              box-shadow: 0 0 12px rgba(var(--violet-rgb), 0.5);
               transition: all 0.2s;
             ">📷</button>
             <input type="file" id="food-camera-input" accept="image/*" capture="environment" style="display:none" onchange="AppState.handleCameraFile(this)">
@@ -547,9 +550,9 @@
                 placeholder='💬 כתוב מה אכלת... (לדוגמה: "2 ביצים עם אורז ושעועית")'
                 style="
                   width:100%; box-sizing:border-box;
-                  background:rgba(124,58,237,0.08);
-                  border:1px solid rgba(124,58,237,0.35);
-                  border-radius:12px; color:#e2e8f0;
+                  background:rgba(var(--violet-rgb), 0.08);
+                  border:1px solid rgba(var(--violet-rgb), 0.35);
+                  border-radius:12px; color:var(--text-2);
                   padding:11px 16px; font-size:13px;
                   outline:none; font-family:inherit;
                 "
@@ -557,12 +560,12 @@
               >
             </div>
             <button aria-label="שלח לניתוח AI" onclick="AppState.sendFoodChat()" title="שלח לניתוח AI" style="
-              background: #7c3aed;
+              background: var(--violet);
               border: none; border-radius: 12px; color: #fff;
               font-size: 18px; width: 44px; height: 44px;
               display: flex; align-items: center; justify-content: center;
               cursor: pointer; flex-shrink: 0;
-              box-shadow: 0 0 14px rgba(124,58,237,0.5);
+              box-shadow: 0 0 14px rgba(var(--violet-rgb), 0.5);
             ">🤖</button>
           </div>
 
@@ -614,11 +617,11 @@
           <!-- Today's Supplements In Nutrition Overview -->
           <div class="section-title-wrap" style="margin-top: 16px;">
             <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
-              <span style="font-size:12px; color:#c084fc; font-weight:800; display:flex; align-items:center; gap:6px;">
+              <span style="font-size:12px; color:var(--violet); font-weight:800; display:flex; align-items:center; gap:6px;">
                 <span>💊</span>
                 <span>תוספים וויטמינים שנלקחו היום</span>
               </span>
-              <button onclick="AppState.navTo('health'); setTimeout(() => { const el = document.getElementById('supplements-hud-section'); if(el) el.scrollIntoView({behavior:'smooth'}); }, 100);" style="background:rgba(192,132,252,0.12); border:1px solid rgba(192,132,252,0.3); color:#e9d5ff; border-radius:6px; font-size:10px; font-weight:700; padding:3px 8px; cursor:pointer;">
+              <button onclick="AppState.navTo('health'); setTimeout(() => { const el = document.getElementById('supplements-hud-section'); if(el) el.scrollIntoView({behavior:'smooth'}); }, 100);" style="background:rgba(var(--violet-rgb), 0.12); border:1px solid rgba(var(--violet-rgb), 0.3); color:var(--violet-soft); border-radius:6px; font-size:10px; font-weight:700; padding:3px 8px; cursor:pointer;">
                 + נהל באלכימיה ⚡
               </button>
             </div>
@@ -662,7 +665,7 @@
               <button aria-label="עדכן לפי נתוני השעון שלך או אפליקציית הבריאות" class="garmin-sync-btn" id="garmin-top-sync-btn" onclick="AppState.openGarminModal('quick')" title="עדכן לפי נתוני השעון שלך או אפליקציית הבריאות">
                 <span id="garmin-top-sync-btn-text">✏️ עדכן לפי השעון</span>
               </button>
-              <button aria-label="הגדרות שעון, בלוטות' ואוטומציה באייפון" class="garmin-gear-btn" onclick="AppState.openGarminModal()" title="הגדרות שעון, בלוטות' ואוטומציה באייפון" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.18); border-radius:8px; padding:6px 10px; cursor:pointer; color:#fff; font-size:14px;">
+              <button aria-label="הגדרות שעון, בלוטות' ואוטומציה באייפון" class="garmin-gear-btn" onclick="AppState.openGarminModal()" title="הגדרות שעון, בלוטות' ואוטומציה באייפון" style="background:rgba(255, 255, 255, 0.06); border:1px solid rgba(255, 255, 255, 0.18); border-radius:8px; padding:6px 10px; cursor:pointer; color:#fff; font-size:14px;">
                 ⚙️
               </button>
             </div>
@@ -766,7 +769,7 @@
             </div>
             <div class="garmin-footer-separator">•</div>
             <div class="garmin-footer-item">
-              <span style="color:#10b981;">SpO2:</span>
+              <span style="color:var(--success);">SpO2:</span>
               <span id="garmin-spo2-val">98%</span>
             </div>
           </div>
@@ -899,7 +902,7 @@
           <div class="ach-header-stats-box">
             <div class="ach-header-stats-left">
               <span class="ach-tag">ACHIEVEMENTS SYSTEM</span>
-              <div id="ach-unlocked-count-text" style="font-weight:800; color:#fbbf24; font-size:13px;">1 / 13 פתוחים</div>
+              <div id="ach-unlocked-count-text" style="font-weight:800; color:var(--gold); font-size:13px;">1 / 13 פתוחים</div>
             </div>
             <div class="ach-mini-prog-bg" style="width:120px;">
               <div id="ach-mini-prog-fill" class="ach-mini-prog-fill" style="width:8%;"></div>
@@ -1048,7 +1051,7 @@
           <span>הוצאה אנרגטית יומית (TDEE):</span>
           <span id="prev-tdee">2728 kcal</span>
         </div>
-        <div class="science-preview-row" style="border-top:1px dashed rgba(10, 132, 255,0.2); padding-top:4px;">
+        <div class="science-preview-row" style="border-top:1px dashed rgba(var(--accent-rgb), 0.2); padding-top:4px;">
           <span style="font-weight:700; color:var(--hud-cyan);">יעד קלורי מותאם אישית:</span>
           <span id="prev-target-cals" style="font-weight:700; color:var(--hud-cyan);">2182 kcal</span>
         </div>
@@ -1086,7 +1089,7 @@
 
       <div class="form-group">
         <label class="form-label">כתובת ה-LAN לפתיחה באייפון (אותה רשת WiFi)</label>
-        <div style="background:rgba(6,14,28,0.9); border:1px solid var(--hud-border); border-radius:8px; padding:10px; font-family:var(--font-mono); font-size:13px; color:var(--hud-cyan); word-break:break-all;" id="lan-ip-display">
+        <div style="background:rgba(var(--surface-rgb), 0.9); border:1px solid var(--hud-border); border-radius:8px; padding:10px; font-family:var(--font-mono); font-size:13px; color:var(--hud-cyan); word-break:break-all;" id="lan-ip-display">
           http://127.0.0.1:8080
         </div>
         <span style="font-size:11px; color:var(--text-dim); margin-top:2px;">
@@ -1097,7 +1100,7 @@
       <div class="form-group" style="margin-top:8px;">
         <label class="form-label">שעון Garmin Venu 4</label>
         <div style="display:flex; flex-direction:column; gap:8px;">
-          <button class="action-btn-primary" onclick="AppState.openWatchSimulator()" style="background:#0A64CC;">
+          <button class="action-btn-primary" onclick="AppState.openWatchSimulator()" style="background:var(--accent);">
             ⌚ פתח סימולטור שעון גרמין Venu 4
           </button>
           <div style="font-size:11px; color:var(--text-secondary);">
@@ -1107,7 +1110,7 @@
       </div>
 
       <!-- Shift Worker Configuration -->
-      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(10, 132, 255,0.15); padding-top:10px;">
+      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(var(--accent-rgb), 0.15); padding-top:10px;">
         <label class="form-label">🕒 מצב עובד משמרות (Shift Worker Schedule)</label>
         <div style="display:flex; gap:8px;">
           <select id="settings-shift-mode" class="form-select" style="flex:1;" onchange="AppState.handleSettingsShiftChange()">
@@ -1123,14 +1126,14 @@
       </div>
 
       <!-- Quick System Controls (Audio, Weekly Report) -->
-      <div class="form-group" style="margin-top:6px; border-bottom:1px solid rgba(10, 132, 255,0.15); padding-bottom:12px;">
+      <div class="form-group" style="margin-top:6px; border-bottom:1px solid rgba(var(--accent-rgb), 0.15); padding-bottom:12px;">
         <label class="form-label">🎛️ כלים מהירים ומערכת</label>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
-          <button type="button" class="action-btn-primary" onclick="AppState.closeModal('settings-modal'); AppState.openWeeklyReport();" style="background:rgba(10, 132, 255,0.15); border:1px solid rgba(10, 132, 255,0.4); color:#0A84FF; font-size:11.5px; padding:10px 6px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px;">
+          <button type="button" class="action-btn-primary" onclick="AppState.closeModal('settings-modal'); AppState.openWeeklyReport();" style="background:rgba(var(--accent-rgb), 0.15); border:1px solid rgba(var(--accent-rgb), 0.4); color:var(--accent); font-size:11.5px; padding:10px 6px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px;">
             <span>📊</span>
             <span>דוח שבועי ו-WhatsApp</span>
           </button>
-          <button id="sound-toggle-btn" type="button" class="action-btn-primary" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.18); color:#f1f5f9; font-size:11.5px; padding:10px 6px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px;">
+          <button id="sound-toggle-btn" type="button" class="action-btn-primary" style="background:rgba(255, 255, 255, 0.06); border:1px solid rgba(255, 255, 255, 0.18); color:var(--text-1); font-size:11.5px; padding:10px 6px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px;">
             <span id="sound-btn-icon">🔊</span>
             <span id="sound-btn-text">צלילים: מופעלים</span>
           </button>
@@ -1138,29 +1141,29 @@
       </div>
 
       <!-- System Backup, Persistence & Restore -->
-      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(10, 132, 255,0.15); padding-top:12px;">
+      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(var(--accent-rgb), 0.15); padding-top:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
           <label class="form-label" style="margin:0;">🛡️ גיבוי, סנכרון ושמירת נתונים</label>
-          <span id="backup-sync-status-badge" style="font-size:10px; color:#34d399; font-family:var(--font-mono); background:rgba(16,185,129,0.15); padding:2px 6px; border-radius:4px; border:1px solid #10b981;">
+          <span id="backup-sync-status-badge" style="font-size:10px; color:var(--success); font-family:var(--font-mono); background:rgba(var(--success-rgb), 0.15); padding:2px 6px; border-radius:4px; border:1px solid var(--success);">
             ● סנכרון מקומי פעיל
           </span>
         </div>
 
         <div style="display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; gap:8px;">
-            <button class="action-btn-primary" onclick="AppState.exportBackup()" style="flex:1; background:#059669; font-size:12px; padding:9px;">
+            <button class="action-btn-primary" onclick="AppState.exportBackup()" style="flex:1; background:var(--success); font-size:12px; padding:9px;">
               💾 הורד גיבוי (JSON)
             </button>
-            <button class="action-btn-primary" onclick="document.getElementById('backup-file-input').click()" style="flex:1; background:#0A64CC; font-size:12px; padding:9px; color:#030712; font-weight:800;">
+            <button class="action-btn-primary" onclick="document.getElementById('backup-file-input').click()" style="flex:1; background:var(--accent); font-size:12px; padding:9px; color:var(--bg); font-weight:800;">
               📥 שחזר מקובץ
             </button>
             <input type="file" id="backup-file-input" accept=".json" style="display:none;" onchange="AppState.importBackupFile(event)">
           </div>
 
-          <button type="button" class="action-btn-primary" onclick="AppState.restoreFromLocalSnapshot()" style="background:rgba(168,85,247,0.2); border:1px solid #a855f7; color:#e9d5ff; font-size:11px; padding:8px;">
+          <button type="button" class="action-btn-primary" onclick="AppState.restoreFromLocalSnapshot()" style="background:rgba(var(--violet-rgb), 0.2); border:1px solid var(--violet); color:var(--violet-soft); font-size:11px; padding:8px;">
             ⚡ שחזר מגיבוי אוטומטי של הדפדפן (LocalStorage Snapshot)
           </button>
-          <button type="button" class="action-btn-primary" onclick="AppState.forceClearCacheAndReload()" style="background:rgba(10, 132, 255,0.15); border:1px solid #0A84FF; color:#0A84FF; font-size:11.5px; padding:9px; margin-top:4px; font-weight:700;">
+          <button type="button" class="action-btn-primary" onclick="AppState.forceClearCacheAndReload()" style="background:rgba(var(--accent-rgb), 0.15); border:1px solid var(--accent); color:var(--accent); font-size:11.5px; padding:9px; margin-top:4px; font-weight:700;">
             🔄 גרסה v43 — נקה מטמון ורענן גרסה (Force Reload)
           </button>
         </div>
@@ -1170,13 +1173,13 @@
       </div>
 
       <!-- Danger Zone / Reset Controls -->
-      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(239,68,68,0.25); padding-top:12px;">
-        <label class="form-label" style="color:#f87171;">⚠️ התחלה מחדש ואיפוס מערכת</label>
+      <div class="form-group" style="margin-top:8px; border-top:1px solid rgba(var(--danger-rgb), 0.25); padding-top:12px;">
+        <label class="form-label" style="color:var(--danger);">⚠️ התחלה מחדש ואיפוס מערכת</label>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="action-btn-primary" onclick="AppState.openResetModal('today')" style="flex:1; background:rgba(245,158,11,0.15); border:1px solid #f59e0b; color:#fde68a; font-size:11px; padding:9px;">
+          <button type="button" class="action-btn-primary" onclick="AppState.openResetModal('today')" style="flex:1; background:rgba(var(--gold-rgb), 0.15); border:1px solid var(--gold); color:var(--gold); font-size:11px; padding:9px;">
             🔄 איפוס יום נוכחי
           </button>
-          <button type="button" class="action-btn-primary" onclick="AppState.openResetModal('rebirth')" style="flex:1; background:rgba(239,68,68,0.15); border:1px solid #ef4444; color:#fca5a5; font-size:11px; padding:9px;">
+          <button type="button" class="action-btn-primary" onclick="AppState.openResetModal('rebirth')" style="flex:1; background:rgba(var(--danger-rgb), 0.15); border:1px solid var(--danger); color:var(--danger-soft); font-size:11px; padding:9px;">
             💀 לידה מחדש (Rebirth)
           </button>
         </div>
@@ -1185,7 +1188,7 @@
         </span>
       </div>
 
-      <button type="button" class="action-btn-secondary" style="margin-top:16px; width:100%; border:1px solid rgba(255,255,255,0.18); color:#cbd5e1; font-weight:700; padding:12px; font-size:13px;" onclick="AppState.closeModal('settings-modal')">
+      <button type="button" class="action-btn-secondary" style="margin-top:16px; width:100%; border:1px solid rgba(255, 255, 255, 0.18); color:var(--text-2); font-weight:700; padding:12px; font-size:13px;" onclick="AppState.closeModal('settings-modal')">
         ✕ סגור הגדרות
       </button>
     </div>
@@ -1215,7 +1218,7 @@
       <input type="file" id="barcode-camera-input" accept="image/*" capture="environment" style="display:none;" onchange="AppState.handleCameraPhoto(this)">
 
       <!-- Direct iPhone Camera Trigger Button -->
-      <button type="button" id="iphone-camera-direct-btn" class="action-btn-primary" onclick="document.getElementById('barcode-camera-input').click()" style="width:100%; margin:8px 0; background:#0A64CC; color:#030712; font-weight:900; font-size:14px; padding:12px; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 0 15px rgba(10, 132, 255,0.4);">
+      <button type="button" id="iphone-camera-direct-btn" class="action-btn-primary" onclick="document.getElementById('barcode-camera-input').click()" style="width:100%; margin:8px 0; background:var(--accent); color:var(--bg); font-weight:900; font-size:14px; padding:12px; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 0 15px rgba(var(--accent-rgb), 0.4);">
         📸 פתח מצלמת אייפון לצילום ברקוד
       </button>
 
@@ -1223,13 +1226,13 @@
         [SYSTEM: כוון את מצלמת האייפון אל ברקוד המוצר...]
       </div>
 
-      <div id="https-live-video-hint" style="font-size:10px; color:#94a3b8; text-align:center; margin-bottom:8px; line-height:1.4;">
+      <div id="https-live-video-hint" style="font-size:10px; color:var(--text-3); text-align:center; margin-bottom:8px; line-height:1.4;">
         💡 באייפון ניתן לצלם כל מוצר ישירות בלחיצה על הכפתור הכחול. <br>
-        לסריקת וידאו חיה רציפה: <a id="https-link" href="#" onclick="window.location.href='https://' + window.location.hostname + ':8443'; return false;" style="color:#0A84FF; text-decoration:underline;">הפעל חיבור מאובטח (HTTPS:8443)</a>
+        לסריקת וידאו חיה רציפה: <a id="https-link" href="#" onclick="window.location.href='https://' + window.location.hostname + ':8443'; return false;" style="color:var(--accent); text-decoration:underline;">הפעל חיבור מאובטח (HTTPS:8443)</a>
       </div>
 
       <!-- Manual Barcode Input & Test Pills -->
-      <div style="display:flex; flex-direction:column; gap:8px; border-top:1px solid rgba(10, 132, 255,0.15); padding-top:10px;">
+      <div style="display:flex; flex-direction:column; gap:8px; border-top:1px solid rgba(var(--accent-rgb), 0.15); padding-top:10px;">
         <span style="font-size:11px; color:var(--text-secondary);">או הזן מספר ברקוד ידנית:</span>
         <div style="display:flex; gap:6px;">
           <input type="text" id="manual-barcode-input" class="form-input" style="flex:1; padding:8px 10px; font-family:var(--font-mono); font-size:13px;" placeholder="לדוגמה: 7290000045579">
@@ -1248,7 +1251,7 @@
 
         <!-- Dynamic button if barcode is unknown -->
         <div id="unknown-barcode-section" style="display:none; margin-top:6px;">
-          <button class="action-btn-primary" onclick="AppState.openNewProductModal()" style="width:100%; background:#10b981; font-size:12px; padding:10px;">
+          <button class="action-btn-primary" onclick="AppState.openNewProductModal()" style="width:100%; background:var(--success); font-size:12px; padding:10px;">
             ⚡ הגדר מוצר זה ושמור אותו לתמיד במערכת
           </button>
         </div>
@@ -1299,7 +1302,7 @@
         </div>
       </div>
 
-      <button class="action-btn-primary" onclick="AppState.saveNewScannedProduct()" style="background:#10b981;">
+      <button class="action-btn-primary" onclick="AppState.saveNewScannedProduct()" style="background:var(--success);">
         ✓ שמור מוצר והכנס ליומן
       </button>
     </div>
@@ -1331,9 +1334,9 @@
 
       <!-- TAB 1: QUICK & SMART SYNC -->
       <div id="garmin-pane-quick" class="garmin-pane active">
-        <div style="font-size:12px; color:#0A84FF; margin-bottom:12px; line-height:1.4; background:rgba(10, 132, 255,0.1); padding:10px 14px; border-radius:10px; border-right:3px solid #0A84FF;">
+        <div style="font-size:12px; color:var(--accent); margin-bottom:12px; line-height:1.4; background:rgba(var(--accent-rgb), 0.1); padding:10px 14px; border-radius:10px; border-right:3px solid var(--accent);">
           📌 <strong>הזן את המדדים המופיעים כעת בשעון שלך או באפליקציית 'בריאות' (Apple Health / Garmin):</strong><br>
-          <span style="font-size:11px; color:#cbd5e1;">המערכת תעדכן מיד את תקציב הקלוריות, עייפות הצייד ופילטר האטנט לפי הנתונים האמיתיים שלך.</span>
+          <span style="font-size:11px; color:var(--text-2);">המערכת תעדכן מיד את תקציב הקלוריות, עייפות הצייד ופילטר האטנט לפי הנתונים האמיתיים שלך.</span>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
           <span style="font-size:12px; color:var(--text-secondary);">בחר תרחיש מוכן או סנכרן לפי שעת היום:</span>
@@ -1402,7 +1405,7 @@
           </div>
         </div>
 
-        <button class="action-btn-primary" onclick="AppState.saveGarminHealth()" style="background:#0A64CC; color:#030712; font-weight:900; margin-top:8px;">
+        <button class="action-btn-primary" onclick="AppState.saveGarminHealth()" style="background:var(--accent); color:var(--bg); font-weight:900; margin-top:8px;">
           ✅ שמור מדדים מהשעון / אפליקציית הבריאות
         </button>
       </div>
@@ -1413,7 +1416,7 @@
           חיבור ישיר אלחוטי בין השעון למערכת באמצעות Web Bluetooth. השעון משדר דופק חי בזמן אמת ישירות למסך!
         </p>
 
-        <div style="background:rgba(10, 132, 255, 0.05); border:1px solid rgba(10, 132, 255, 0.2); border-radius:12px; padding:16px; text-align:center; margin-bottom:14px;">
+        <div style="background:rgba(var(--accent-rgb), 0.05); border:1px solid rgba(var(--accent-rgb), 0.2); border-radius:12px; padding:16px; text-align:center; margin-bottom:14px;">
           <div style="font-size:32px; margin-bottom:8px;">📡</div>
           <div id="garmin-bt-live-status" style="font-size:13px; font-weight:600; color:var(--text-primary); margin-bottom:6px;">
             השעון אינו מחובר ב-Bluetooth כעת
@@ -1422,10 +1425,10 @@
             -- bpm
           </div>
           <div style="margin-top:12px; display:flex; justify-content:center; gap:10px;">
-            <button type="button" class="action-btn-primary" onclick="AppState.connectBluetoothGarmin()" style="background:#0A64CC; color:#030712; font-weight:800; font-size:13px; padding:10px 18px;">
+            <button type="button" class="action-btn-primary" onclick="AppState.connectBluetoothGarmin()" style="background:var(--accent); color:var(--bg); font-weight:800; font-size:13px; padding:10px 18px;">
               📡 חבר שעון Garmin עכשיו
             </button>
-            <button type="button" onclick="AppState.disconnectBluetoothGarmin()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.2); border-radius:10px; color:var(--text-secondary); padding:10px 14px; cursor:pointer;">
+            <button type="button" onclick="AppState.disconnectBluetoothGarmin()" style="background:rgba(255, 255, 255, 0.06); border:1px solid rgba(255, 255, 255, 0.2); border-radius:10px; color:var(--text-secondary); padding:10px 14px; cursor:pointer;">
               נתק
             </button>
           </div>
@@ -1481,32 +1484,32 @@
         </div>
 
         <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px;">
-          <a href="shortcuts://" class="action-btn-primary" style="background:rgba(16,185,129,0.15); border:1px solid #10b981; color:#10b981; font-size:13px; padding:10px 14px; text-align:center; text-decoration:none; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:8px; font-weight:600;">
+          <a href="shortcuts://" class="action-btn-primary" style="background:rgba(var(--success-rgb), 0.15); border:1px solid var(--success); color:var(--success); font-size:13px; padding:10px 14px; text-align:center; text-decoration:none; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:8px; font-weight:600;">
             📲 פתח את אפליקציית 'קיצורי דרך' להפעלת הסנכרון
           </a>
-          <button type="button" class="action-btn-secondary" onclick="AppState.refreshGarminHealthQuietly(); AppState.closeModal('garmin-modal'); AppState.showToast('🔄 המדדים העדכניים נמשכו מהשרת!');" style="background:rgba(10, 132, 255,0.08); border:1px solid rgba(10, 132, 255,0.3); color:var(--hud-cyan); font-size:12px; padding:8px 14px; border-radius:8px;">
+          <button type="button" class="action-btn-secondary" onclick="AppState.refreshGarminHealthQuietly(); AppState.closeModal('garmin-modal'); AppState.showToast('🔄 המדדים העדכניים נמשכו מהשרת!');" style="background:rgba(var(--accent-rgb), 0.08); border:1px solid rgba(var(--accent-rgb), 0.3); color:var(--hud-cyan); font-size:12px; padding:8px 14px; border-radius:8px;">
             🔄 רענן ומשוך מדדים עדכניים מהשרת
           </button>
         </div>
 
-        <div class="garmin-export-tips" style="margin-top:14px; background: rgba(10, 132, 255,0.04); border:1px solid rgba(10, 132, 255,0.2); border-radius:10px; padding:14px;">
-          <div class="tip-title" style="color:#0A84FF; font-weight:700; font-size:13px; display:flex; align-items:center; gap:6px;">
+        <div class="garmin-export-tips" style="margin-top:14px; background: rgba(var(--accent-rgb), 0.04); border:1px solid rgba(var(--accent-rgb), 0.2); border-radius:10px; padding:14px;">
+          <div class="tip-title" style="color:var(--accent); font-weight:700; font-size:13px; display:flex; align-items:center; gap:6px;">
             <span>📱</span> מדריך מדויק לקיצור הדרך באייפון (Apple Health / Garmin):
           </div>
           <div style="font-size:12px; color:var(--text-dim); line-height:1.7; margin-top:8px;">
             <p style="margin:0 0 8px 0;">באפליקציית <strong>'קיצורי דרך' (Shortcuts)</strong> צור 3 פעולות לפי הסדר:</p>
-            <div style="background:#090d16; border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px;">
-              <strong style="color:#0A84FF;">פעולה 1:</strong> <code>מצא דגימות בריאות</code> -> סוג: <strong>צעדים</strong>, תאריך התחלה: <strong>היום</strong>.
+            <div style="background:var(--surface-1); border:1px solid var(--accent-deep); border-radius:8px; padding:10px; margin-bottom:8px;">
+              <strong style="color:var(--accent);">פעולה 1:</strong> <code>מצא דגימות בריאות</code> -> סוג: <strong>צעדים</strong>, תאריך התחלה: <strong>היום</strong>.
             </div>
-            <div style="background:#090d16; border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px;">
-              <strong style="color:#0A84FF;">פעולה 2:</strong> <code>מצא דגימות בריאות</code> -> סוג: <strong>דופק</strong>, הגבלה: <strong>1 דגימה</strong>, סדר: <strong>החדש ביותר תחילה</strong>.<br>
-              <span style="color:#f59e0b; font-size:11px;">⚠️ שים לב: אם כתוב "סנן דגימות בריאות" מפעולה 1, לחץ על הבועה ונקה אותה כדי שזה יחפש דופק ישירות מ-Health!</span>
+            <div style="background:var(--surface-1); border:1px solid var(--accent-deep); border-radius:8px; padding:10px; margin-bottom:8px;">
+              <strong style="color:var(--accent);">פעולה 2:</strong> <code>מצא דגימות בריאות</code> -> סוג: <strong>דופק</strong>, הגבלה: <strong>1 דגימה</strong>, סדר: <strong>החדש ביותר תחילה</strong>.<br>
+              <span style="color:var(--gold); font-size:11px;">⚠️ שים לב: אם כתוב "סנן דגימות בריאות" מפעולה 1, לחץ על הבועה ונקה אותה כדי שזה יחפש דופק ישירות מ-Health!</span>
             </div>
-            <div style="background:#090d16; border:1px solid #1e293b; border-radius:8px; padding:10px;">
-              <strong style="color:#0A84FF;">פעולה 3:</strong> <code>קבל תוכן מכתובת URL</code>:<br>
+            <div style="background:var(--surface-1); border:1px solid var(--accent-deep); border-radius:8px; padding:10px;">
+              <strong style="color:var(--accent);">פעולה 3:</strong> <code>קבל תוכן מכתובת URL</code>:<br>
               הדבק את כתובת ה-Webhook ולחץ בסופה להוספת המשתנים:<br>
-              <code style="background:#030712; color:#0A84FF; padding:6px 10px; border-radius:6px; font-size:11px; word-break:break-all; display:block; margin-top:6px;" id="shortcut-example-code">.../api/garmin/webhook?steps=[דגימות בריאות]&hr=[דגימות בריאות]</code>
-              <div style="margin-top:6px; font-size:11px; color:#10b981;">
+              <code style="background:var(--bg); color:var(--accent); padding:6px 10px; border-radius:6px; font-size:11px; word-break:break-all; display:block; margin-top:6px;" id="shortcut-example-code">.../api/garmin/webhook?steps=[דגימות בריאות]&hr=[דגימות בריאות]</code>
+              <div style="margin-top:6px; font-size:11px; color:var(--success);">
                 ✅ תומך גם ב-POST: אם פותחים את החץ הכחול (>) ובוחרים ב-POST, ניתן להעביר את השדות ב-Form או ב-JSON!
               </div>
             </div>
@@ -1518,33 +1521,33 @@
 
   <!-- FOOD VISION AI RESULTS MODAL -->
   <div id="vision-modal" class="modal-overlay" style="display:none;" onclick="if(event.target===this) AppState.closeVisionModal()">
-    <div class="modal-content" style="max-width:480px; max-height:90vh; overflow-y:auto; border:1px solid #1e2433; box-shadow: 0 10px 35px rgba(0,0,0,0.8); background:#0c0e14;">
-      <div class="modal-header" style="background: #11141d; border-bottom: 1px solid #1a202c;">
+    <div class="modal-content" style="max-width:480px; max-height:90vh; overflow-y:auto; border:1px solid var(--surface-3); box-shadow: 0 10px 35px rgba(0, 0, 0, 0.8); background:var(--surface-1);">
+      <div class="modal-header" style="background: var(--surface-2); border-bottom: 1px solid var(--surface-3);">
         <span class="modal-title">🔍 AI זיהוי מזון מתמונה</span>
         <button class="close-modal-btn" aria-label="סגור" onclick="AppState.closeVisionModal()">✕</button>
       </div>
       <div id="vision-loading" style="text-align:center; padding:30px 20px; display:none;">
         <div style="font-size:40px; animation: spin 1s linear infinite; display:inline-block;">⚙️</div>
-        <div id="vision-loading-text" style="color:#a78bfa; margin-top:12px; font-size:14px; font-weight:600;">AI מנתח את הארוחה...</div>
+        <div id="vision-loading-text" style="color:var(--violet); margin-top:12px; font-size:14px; font-weight:600;">AI מנתח את הארוחה...</div>
         <div style="margin-top:18px;">
-          <button type="button" onclick="AppState.closeVisionModal()" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2); border-radius:10px; color:#e2e8f0; padding:8px 20px; cursor:pointer; font-size:13px;">
+          <button type="button" onclick="AppState.closeVisionModal()" style="background:rgba(255, 255, 255, 0.08); border:1px solid rgba(255, 255, 255, 0.2); border-radius:10px; color:var(--text-2); padding:8px 20px; cursor:pointer; font-size:13px;">
             ביטול
           </button>
         </div>
       </div>
       <div id="vision-results-body" style="padding:16px; display:none;">
-        <div id="vision-meal-desc" style="font-size:13px; color:#a78bfa; margin-bottom:12px; padding:8px 12px; background:rgba(124,58,237,0.1); border-radius:8px; border-right:3px solid #7c3aed;"></div>
+        <div id="vision-meal-desc" style="font-size:13px; color:var(--violet); margin-bottom:12px; padding:8px 12px; background:rgba(var(--violet-rgb), 0.1); border-radius:8px; border-right:3px solid var(--violet);"></div>
         <div id="vision-items-list" style="display:flex; flex-direction:column; gap:10px;"></div>
-        <div id="vision-totals" style="margin-top:16px; padding:12px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25); border-radius:10px;"></div>
+        <div id="vision-totals" style="margin-top:16px; padding:12px; background:rgba(var(--success-rgb), 0.08); border:1px solid rgba(var(--success-rgb), 0.25); border-radius:10px;"></div>
         <div style="display:flex; gap:10px; margin-top:16px;">
           <button onclick="AppState.addAllVisionItems()" style="
-            flex:1; background:#10b981;
+            flex:1; background:var(--success);
             border:none; border-radius:10px; color:#fff; font-weight:700;
             padding:13px; cursor:pointer; font-size:14px;">
             ✅ הוסף הכל לביומן
           </button>
           <button onclick="AppState.closeVisionModal()" style="
-            background:transparent; border:1px solid rgba(255,255,255,0.15);
+            background:transparent; border:1px solid rgba(255, 255, 255, 0.15);
             border-radius:10px; color:var(--text-dim); padding:13px 16px; cursor:pointer;">
             ביטול
           </button>
@@ -1552,8 +1555,8 @@
       </div>
       <div id="vision-error" style="padding:24px; text-align:center; display:none;">
         <div style="font-size:32px;">⚠️</div>
-        <div id="vision-error-msg" style="color:#f87171; margin-top:8px; font-size:13px;"></div>
-        <button onclick="AppState.closeVisionModal()" style="margin-top:16px; background:transparent; border:1px solid rgba(255,255,255,0.15); border-radius:8px; color:var(--text-dim); padding:10px 20px; cursor:pointer;">סגור</button>
+        <div id="vision-error-msg" style="color:var(--danger); margin-top:8px; font-size:13px;"></div>
+        <button onclick="AppState.closeVisionModal()" style="margin-top:16px; background:transparent; border:1px solid rgba(255, 255, 255, 0.15); border-radius:8px; color:var(--text-dim); padding:10px 20px; cursor:pointer;">סגור</button>
       </div>
     </div>
   </div>
@@ -1573,7 +1576,7 @@
       <div id="attent-doses-list-wrap" style="margin-top:12px; display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <span style="font-size:12px; font-weight:800; color:var(--hud-cyan);">📋 מנות שנלקחו היום:</span>
-          <span id="attent-total-summary-badge" style="font-size:11px; background:rgba(168,85,247,0.25); border:1px solid #c084fc; color:#f3e8ff; padding:2px 8px; border-radius:12px; font-weight:700;">סה״כ: 0mg</span>
+          <span id="attent-total-summary-badge" style="font-size:11px; background:rgba(var(--violet-rgb), 0.25); border:1px solid var(--violet); color:var(--text-1); padding:2px 8px; border-radius:12px; font-weight:700;">סה״כ: 0mg</span>
         </div>
         <div id="attent-doses-items-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
           <!-- Dynamically populated -->
@@ -1581,8 +1584,8 @@
       </div>
 
       <!-- ADD NEW DOSE SECTION -->
-      <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px; margin-top:10px;">
-        <div style="font-size:13px; font-weight:800; color:#e9d5ff; margin-bottom:8px;" id="attent-form-heading">
+      <div style="border-top:1px solid rgba(255, 255, 255, 0.1); padding-top:12px; margin-top:10px;">
+        <div style="font-size:13px; font-weight:800; color:var(--violet-soft); margin-bottom:8px;" id="attent-form-heading">
           ➕ הוסף מנה חדשה / בוסטר נוסף
         </div>
 
@@ -1631,12 +1634,12 @@
           </div>
         </div>
 
-        <button id="attent-submit-btn" class="action-btn-primary" onclick="AppState.saveAttentLog()" style="background:#7c3aed; color:#ffffff; font-weight:900; margin-top:8px;">
+        <button id="attent-submit-btn" class="action-btn-primary" onclick="AppState.saveAttentLog()" style="background:var(--violet); color:#fff; font-weight:900; margin-top:8px;">
           ✨ רשום מנה זו (+35 EXP)
         </button>
       </div>
 
-      <div id="attent-active-cancel-wrap" style="display:none; margin-top:14px; border-top:1px solid rgba(255,255,255,0.08); padding-top:10px;">
+      <div id="attent-active-cancel-wrap" style="display:none; margin-top:14px; border-top:1px solid rgba(255, 255, 255, 0.08); padding-top:10px;">
         <button type="button" class="attent-cancel-btn" onclick="AppState.cancelAttent()" style="width:100%; padding:9px; font-size:11px; opacity:0.85;">
           ✕ נקה את כל מנות האטנט של היום
         </button>
@@ -1686,7 +1689,7 @@
         <input type="text" id="workout-notes-input" class="form-input" placeholder="לדוגמה: 4 סטים סקווט, 4 סטים בנץ'">
       </div>
 
-      <button class="action-btn-primary" onclick="AppState.saveWorkoutLog()" style="background:#f59e0b; color:#ffffff; font-weight:900;">
+      <button class="action-btn-primary" onclick="AppState.saveWorkoutLog()" style="background:var(--gold); color:#fff; font-weight:900;">
         ⚡ שמור אימון, צבור XP ושדרג יכולות
       </button>
     </div>
@@ -1718,7 +1721,7 @@
           </select>
         </div>
       </div>
-      <button class="action-btn-primary" onclick="AppState.saveCustomSupplement()" style="background:#10b981; color:#ffffff; font-weight:900;">
+      <button class="action-btn-primary" onclick="AppState.saveCustomSupplement()" style="background:var(--success); color:#fff; font-weight:900;">
         ✓ הוסף תוסף להיום וצבור EXP
       </button>
     </div>
@@ -1736,8 +1739,8 @@
         <div class="norm-status-banner">
           <div style="font-size:22px;">⚡</div>
           <div>
-            <div style="font-weight:800; font-size:13px; color:#c084fc;">כיול פרמקולוגי דינמי פעיל (Firstbeat De-biasing)</div>
-            <div id="norm-modal-subtitle" style="font-size:11px; color:#cbd5e1;">מדדי הסטרס והדופק של השעון מנוקים מהשפעה אדרנרגית מלאכותית</div>
+            <div style="font-weight:800; font-size:13px; color:var(--violet);">כיול פרמקולוגי דינמי פעיל (Firstbeat De-biasing)</div>
+            <div id="norm-modal-subtitle" style="font-size:11px; color:var(--text-2);">מדדי הסטרס והדופק של השעון מנוקים מהשפעה אדרנרגית מלאכותית</div>
           </div>
         </div>
 
@@ -1764,8 +1767,8 @@
         </div>
 
         <div class="norm-science-box">
-          <div style="font-weight:700; color:#0A84FF; margin-bottom:4px;">🔬 מדוע השעון מזייף כשלוקחים אטנט?</div>
-          <p style="font-size:11px; color:#94a3b8; line-height:1.6; margin:0;">
+          <div style="font-weight:700; color:var(--accent); margin-bottom:4px;">🔬 מדוע השעון מזייף כשלוקחים אטנט?</div>
+          <p style="font-size:11px; color:var(--text-3); line-height:1.6; margin:0;">
             שעוני Garmin מודדים סטרס באמצעות אלגוריתם <strong>Firstbeat Analytics</strong> המבוסס על שונות פעימות הלב (HRV / RMSSD). 
             אטנט (Amphetamine Salts) מפעיל קולטנים אדרנרגיים פריפריאליים ($\alpha_1, \beta_1$), מה שמוריד את ה-HRV ומעלה את הדופק באופן צפוי. 
             <strong>השעון אינו יודע להבדיל בין עוררות תרופתית לבין סטרס נפשי אמיתי או עייפות כרונית</strong>, ומציג שווא של סטרס גבוה ושחיקת סוללת גוף (Body Battery). 
@@ -1784,7 +1787,7 @@
   <div id="reset-modal" class="modal-overlay" onclick="if(event.target===this) AppState.closeModal('reset-modal')" style="display:none;">
     <div class="modal-content" style="max-width: 470px;">
       <div class="modal-header">
-        <span class="modal-title" style="color:#f87171;">⚠️ איפוס מערכת והתחלה מחדש</span>
+        <span class="modal-title" style="color:var(--danger);">⚠️ איפוס מערכת והתחלה מחדש</span>
         <button class="close-modal-btn" aria-label="סגור" onclick="AppState.closeModal('reset-modal')">✕</button>
       </div>
 
@@ -1800,28 +1803,28 @@
         <ul class="reset-card-list">
           <li>✓ מנקה את כל הארוחות ושתיית המים שנרשמו היום</li>
           <li>✓ מנקה את האימונים, התוספים ורישום האטנט של היום הנוכחי</li>
-          <li style="color:#0A84FF;">🛡️ <strong>שומר במלואם:</strong> דרגת הצייד (Level), נקודות תכונה (Stats), כל 5 הסקילים והיסטוריית ימים קודמים!</li>
+          <li style="color:var(--accent);">🛡️ <strong>שומר במלואם:</strong> דרגת הצייד (Level), נקודות תכונה (Stats), כל 5 הסקילים והיסטוריית ימים קודמים!</li>
         </ul>
-        <button class="action-btn-primary" onclick="AppState.confirmResetToday()" style="background:#d97706; color:#ffffff; font-weight:800; font-size:12px; padding:10px;">
+        <button class="action-btn-primary" onclick="AppState.confirmResetToday()" style="background:var(--gold); color:#fff; font-weight:800; font-size:12px; padding:10px;">
           🔄 אפס את נתוני היום הנוכחי
         </button>
       </div>
 
       <!-- Option B: Direct AI Re-Awakening (No data wipe) -->
-      <div class="reset-option-card" style="border: 1px solid rgba(10, 132, 255, 0.35); background: rgba(6, 20, 36, 0.75);">
+      <div class="reset-option-card" style="border: 1px solid rgba(var(--accent-rgb), 0.35); background: rgba(var(--accent-deep-rgb), 0.75);">
         <div class="reset-card-header">
           <span class="reset-card-icon" style="font-size: 22px;">⚡</span>
           <div>
-            <div class="reset-card-title" style="color:#0A84FF;">טקס התעוררות ועריכת יעדים עם ה-AI</div>
+            <div class="reset-card-title" style="color:var(--accent);">טקס התעוררות ועריכת יעדים עם ה-AI</div>
             <div class="reset-card-sub">פתיחת צ'אט ה-AI והגדרת יעדים מדעיים מבלי למחוק נתונים</div>
           </div>
         </div>
         <ul class="reset-card-list">
           <li>✓ פותח מיד את מסך טקס ההתעוררות המלא וצ'אט המערכת של Gemini Flash</li>
           <li>✓ מאפשר לחשב מחדש קלוריות, חלבון, מים ושעות משמרת לפי המצב הנוכחי</li>
-          <li style="color:#0A84FF;">🛡️ <strong>בטוח לחלוטין:</strong> שומר על כל ההיסטוריה, הרמות, האימונים והארוחות!</li>
+          <li style="color:var(--accent);">🛡️ <strong>בטוח לחלוטין:</strong> שומר על כל ההיסטוריה, הרמות, האימונים והארוחות!</li>
         </ul>
-        <button class="action-btn-primary" onclick="AppState.closeModal('reset-modal'); AppState.openFirstTimeAwakening(true);" style="background:#0A64CC; color:#000000; font-weight:900; font-size:12px; padding:10px;">
+        <button class="action-btn-primary" onclick="AppState.closeModal('reset-modal'); AppState.openFirstTimeAwakening(true);" style="background:var(--accent); color:#000; font-weight:900; font-size:12px; padding:10px;">
           ⚡ פתח את טקס ההתעוררות וצ'אט ה-AI עכשיו
         </button>
       </div>
@@ -1831,7 +1834,7 @@
         <div class="reset-card-header">
           <span class="reset-card-icon">💀</span>
           <div>
-            <div class="reset-card-title" style="color:#f87171;">לידה מחדש מוחלטת (Full Rebirth / New Game+)</div>
+            <div class="reset-card-title" style="color:var(--danger);">לידה מחדש מוחלטת (Full Rebirth / New Game+)</div>
             <div class="reset-card-sub">איפוס מלא של הצייד וחזרה לרמה 1</div>
           </div>
         </div>
@@ -1843,16 +1846,16 @@
         </ul>
 
         <div class="form-group" style="margin-top:10px;">
-          <label class="form-label" style="font-size:11px; color:#fca5a5;">לאישור סופי, הקלד "אישור" או "REBIRTH":</label>
-          <input type="text" id="rebirth-confirm-input" class="form-input" placeholder="הקלד אישור כאן" style="text-align:center; font-weight:700; border-color:rgba(239,68,68,0.5);">
+          <label class="form-label" style="font-size:11px; color:var(--danger-soft);">לאישור סופי, הקלד "אישור" או "REBIRTH":</label>
+          <input type="text" id="rebirth-confirm-input" class="form-input" placeholder="הקלד אישור כאן" style="text-align:center; font-weight:700; border-color:rgba(var(--danger-rgb), 0.5);">
         </div>
 
-        <button class="action-btn-primary" onclick="AppState.confirmFullRebirth()" style="background:#b91c1c; color:#ffffff; font-weight:900; font-size:13px; padding:11px;">
+        <button class="action-btn-primary" onclick="AppState.confirmFullRebirth()" style="background:var(--danger); color:#fff; font-weight:900; font-size:13px; padding:11px;">
           💀 בצע לידה מחדש מלאה (איפוס מוחלט לרמה 1)
         </button>
       </div>
 
-      <button type="button" class="action-btn-secondary" style="margin-top:14px; width:100%; border:1px solid rgba(255,255,255,0.18); color:#cbd5e1; font-weight:700; padding:12px; font-size:13px;" onclick="AppState.closeModal('reset-modal')">
+      <button type="button" class="action-btn-secondary" style="margin-top:14px; width:100%; border:1px solid rgba(255, 255, 255, 0.18); color:var(--text-2); font-weight:700; padding:12px; font-size:13px;" onclick="AppState.closeModal('reset-modal')">
         ✕ ביטול וסגירת חלון
       </button>
     </div>
@@ -1860,16 +1863,16 @@
 
   <!-- SKILL LEVEL UP POPUP OVERLAY -->
   <div id="skill-levelup-overlay" class="levelup-overlay" style="display:none;">
-    <div class="levelup-card" style="border-color:var(--neon-green); box-shadow:0 0 35px rgba(16,185,129,0.5);">
-      <div class="levelup-banner" style="color:var(--neon-green); text-shadow:0 0 15px rgba(16,185,129,0.8);">[ SKILL LEVEL UP! ]</div>
+    <div class="levelup-card" style="border-color:var(--neon-green); box-shadow:0 0 35px rgba(var(--success-rgb), 0.5);">
+      <div class="levelup-banner" style="color:var(--neon-green); text-shadow:0 0 15px rgba(var(--success-rgb), 0.8);">[ SKILL LEVEL UP! ]</div>
       <div class="levelup-sub" style="font-size:18px; margin-top:8px;">
         <span id="skill-levelup-icon" style="font-size:24px;">⚡</span>
         <span id="skill-levelup-title" style="color:var(--neon-green); font-weight:900;">שליטה תזונתית</span>
       </div>
-      <div style="font-size:14px; color:#ffffff; margin-top:4px;">
+      <div style="font-size:14px; color:#fff; margin-top:4px;">
         עלתה לרמה <span id="skill-levelup-val" style="color:var(--hud-cyan); font-weight:900; font-size:20px;">2</span>!
       </div>
-      <p id="skill-levelup-reward" style="font-size:12px; color:#a7f3d0; margin-top:8px; font-weight:700;">
+      <p id="skill-levelup-reward" style="font-size:12px; color:var(--success-soft); margin-top:8px; font-weight:700;">
         בונוס שודרג: +2 כוח (STR)!
       </p>
     </div>
@@ -1955,12 +1958,12 @@
 
   <!-- WEEKLY HUNTER DEBRIEF MODAL (שיתוף WhatsApp ו-PDF) -->
   <div id="weekly-report-modal" class="modal-overlay" style="display:none;" onclick="if(event.target===this) AppState.closeModal('weekly-report-modal')">
-    <div class="modal-content weekly-report-modal-content" style="max-width:520px; max-height:92vh; overflow-y:auto; background:#080a0f; border:1px solid #1e2433; box-shadow: 0 20px 50px rgba(0,0,0,0.9);">
-      <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 12px;">
+    <div class="modal-content weekly-report-modal-content" style="max-width:520px; max-height:92vh; overflow-y:auto; background:var(--surface-1); border:1px solid var(--surface-3); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9);">
+      <div class="modal-header" style="border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 12px;">
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="font-size:22px;">📊</span>
           <div>
-            <span class="modal-title" style="font-size:16px; font-weight:800; color:#f8fafc;">דוח ביצועים שבועי • The System</span>
+            <span class="modal-title" style="font-size:16px; font-weight:800; color:var(--text-1);">דוח ביצועים שבועי • The System</span>
             <span id="weekly-date-range-sub" style="display:block; font-size:11px; color:var(--text-secondary); margin-top:2px;">7 ימים אחרונים</span>
           </div>
         </div>
@@ -1968,9 +1971,9 @@
       </div>
 
       <!-- SHIFT & ACTIVITY STATUS CHIP -->
-      <div style="display:flex; justify-content:space-between; align-items:center; background:#10141f; padding:8px 12px; border-radius:10px; margin: 14px 0; border:1px solid rgba(255,255,255,0.06);">
+      <div style="display:flex; justify-content:space-between; align-items:center; background:var(--surface-2); padding:8px 12px; border-radius:10px; margin: 14px 0; border:1px solid rgba(255, 255, 255, 0.06);">
         <span style="font-size:12px; color:var(--text-secondary);">מצב פעילות עיקרי:</span>
-        <span id="weekly-shift-badge" style="font-size:11px; font-weight:700; color:#0A84FF; background:rgba(10, 132, 255,0.12); padding:3px 10px; border-radius:20px; border:1px solid rgba(10, 132, 255,0.25);">סדר יום רגיל</span>
+        <span id="weekly-shift-badge" style="font-size:11px; font-weight:700; color:var(--accent); background:rgba(var(--accent-rgb), 0.12); padding:3px 10px; border-radius:20px; border:1px solid rgba(var(--accent-rgb), 0.25);">סדר יום רגיל</span>
       </div>
 
       <!-- KPI CARDS GRID -->
@@ -2002,12 +2005,12 @@
       </div>
 
       <!-- AI TAKEAWAY BOX -->
-      <div class="weekly-ai-card" style="background:#0e131f; border:1px solid rgba(10, 132, 255,0.2); border-radius:12px; padding:14px; margin: 14px 0;">
+      <div class="weekly-ai-card" style="background:var(--surface-2); border:1px solid rgba(var(--accent-rgb), 0.2); border-radius:12px; padding:14px; margin: 14px 0;">
         <div class="weekly-ai-hdr" style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
           <span style="font-size:16px;">💡</span>
-          <span style="font-weight:700; font-size:12px; color:#0A84FF;">תובנת AI ומדע לשבוע הבא</span>
+          <span style="font-weight:700; font-size:12px; color:var(--accent);">תובנת AI ומדע לשבוע הבא</span>
         </div>
-        <p id="weekly-ai-text" style="font-size:12px; color:#e2e8f0; line-height:1.6; margin:0;">טוען ניתוח שבועי...</p>
+        <p id="weekly-ai-text" style="font-size:12px; color:var(--text-2); line-height:1.6; margin:0;">טוען ניתוח שבועי...</p>
       </div>
 
       <!-- DAILY 7-DAY MINI BREAKDOWN TABLE -->
@@ -2020,15 +2023,15 @@
 
       <!-- ACTION BUTTONS (WHATSAPP, CLIPBOARD, PRINT) -->
       <div class="weekly-actions-row" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-top:16px;">
-        <button type="button" class="weekly-action-btn btn-whatsapp" onclick="AppState.shareWeeklyWhatsApp()" style="background:#15803d; color:#ffffff; border:none; border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+        <button type="button" class="weekly-action-btn btn-whatsapp" onclick="AppState.shareWeeklyWhatsApp()" style="background:var(--success-deep); color:#fff; border:none; border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
           <span>🟢</span>
           <span>WhatsApp</span>
         </button>
-        <button type="button" class="weekly-action-btn btn-copy" onclick="AppState.copyWeeklyReport()" style="background:#1e2433; color:#f8fafc; border:1px solid #2d3748; border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+        <button type="button" class="weekly-action-btn btn-copy" onclick="AppState.copyWeeklyReport()" style="background:var(--surface-3); color:var(--text-1); border:1px solid var(--accent-deep); border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
           <span id="copy-report-icon">📋</span>
           <span id="copy-report-text">העתק</span>
         </button>
-        <button type="button" class="weekly-action-btn btn-print" onclick="AppState.printWeeklyReport()" style="background:#11141c; color:#cbd5e1; border:1px solid #1e2433; border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+        <button type="button" class="weekly-action-btn btn-print" onclick="AppState.printWeeklyReport()" style="background:var(--surface-2); color:var(--text-2); border:1px solid var(--surface-3); border-radius:8px; padding:10px 6px; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
           <span>🖨️</span>
           <span>PDF / הדפסה</span>
         </button>
@@ -2082,27 +2085,27 @@
   <!-- FIXED BOTTOM NAVIGATION BAR (6 Clean Tab Panels) -->
   <nav class="bottom-nav-bar" id="bottom-nav-bar">
     <button aria-label="פרופיל ראשי" type="button" class="bottom-nav-item active" id="nav-item-profile" onclick="AppState.navTo('profile')" title="פרופיל ראשי">
-      <span class="nav-icon">👤</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
       <span class="nav-text">פרופיל</span>
     </button>
     <button aria-label="אימונים" type="button" class="bottom-nav-item" id="nav-item-workouts" onclick="AppState.navTo('workouts')" title="אימונים">
-      <span class="nav-icon">🏋️</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg></span>
       <span class="nav-text">אימונים</span>
     </button>
     <button aria-label="משימות יומיות" type="button" class="bottom-nav-item" id="nav-item-quests" onclick="AppState.navTo('quests')" title="משימות יומיות">
-      <span class="nav-icon">📜</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h10v13a3 3 0 0 1-3 3H7"/><path d="M5 20a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2h4"/><path d="M12 9h4M12 13h4"/></svg></span>
       <span class="nav-text">משימות</span>
     </button>
     <button aria-label="תזונה וקלוריות" type="button" class="bottom-nav-item" id="nav-item-nutrition" onclick="AppState.navTo('nutrition')" title="תזונה וקלוריות">
-      <span class="nav-icon">🍏</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7c-2-2-7-1.5-7 4.5S8.5 21 10.5 21c.8 0 1-.5 1.5-.5s.7.5 1.5.5C15.5 21 19 17.5 19 11.5S14 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/></svg></span>
       <span class="nav-text">תזונה</span>
     </button>
     <button aria-label="מדדי Garmin & בריאות" type="button" class="bottom-nav-item" id="nav-item-health" onclick="AppState.navTo('health')" title="מדדי Garmin & בריאות">
-      <span class="nav-icon">📊</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span>
       <span class="nav-text">בריאות</span>
     </button>
     <button aria-label="גביעים והישגים" type="button" class="bottom-nav-item" id="nav-item-badges" onclick="AppState.navTo('badges')" title="גביעים והישגים">
-      <span class="nav-icon">🏆</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M16 6h3v1a3 3 0 0 1-3 3M8 6H5v1a3 3 0 0 0 3 3M12 13v4M8 20h8M10 17h4"/></svg></span>
       <span class="nav-text">הישגים</span>
       <span id="nav-badge-pill" class="nav-badge-pill">1</span>
     </button>
@@ -2133,7 +2136,7 @@
         <div class="ai-consult-hunter-strip">
           <span>גובה: <strong id="consult-hunter-height">180</strong> cm</span>
           <span>• משקל: <strong id="consult-hunter-weight">83.0</strong> kg</span>
-          <span>• יעד: <strong id="consult-hunter-target">87.0</strong> kg (<span id="consult-hunter-goal" style="color:#a855f7;">מסה נקייה</span>)</span>
+          <span>• יעד: <strong id="consult-hunter-target">87.0</strong> kg (<span id="consult-hunter-goal" style="color:var(--violet);">מסה נקייה</span>)</span>
           <span>• קלוריות: <strong id="consult-hunter-cals">2,550</strong> kcal</span>
           <span>• חלבון: <strong id="consult-hunter-prot">175</strong>g</span>
           <span>• מים: <strong id="consult-hunter-water">3,300</strong>ml</span>
@@ -2184,13 +2187,13 @@
 
       <div style="padding:20px; display:flex; flex-direction:column; gap:16px;">
         <div id="quick-bio-single-field-wrap">
-          <label id="quick-bio-input-label" class="form-label" style="margin-bottom:6px; color:#0A84FF;">גובה בס״מ</label>
+          <label id="quick-bio-input-label" class="form-label" style="margin-bottom:6px; color:var(--accent);">גובה בס״מ</label>
           <div style="display:flex; gap:8px; align-items:center;">
             <button type="button" class="quick-step-btn" onclick="AppState.stepBioInput(-1)">-1</button>
             <input type="number" id="quick-bio-input-val" class="form-input" style="font-size:20px; font-weight:800; text-align:center; flex:1;" step="any">
             <button type="button" class="quick-step-btn" onclick="AppState.stepBioInput(1)">+1</button>
           </div>
-          <div id="quick-bio-help-text" style="font-size:11.5px; color:#94a3b8; margin-top:8px; line-height:1.4;">
+          <div id="quick-bio-help-text" style="font-size:11.5px; color:var(--text-3); margin-top:8px; line-height:1.4;">
             עדכון הגובה מחושב מיד מחדש במשוואות BMR ו-TDEE לעדכון דיוק קלורי ומסת שריר.
           </div>
         </div>
@@ -2230,11 +2233,11 @@
           <div style="display:flex; align-items:center; gap:10px;">
             <div class="ai-avatar-glow">🤖</div>
             <div class="awakening-step-info">
-              <span class="awakening-step-title" style="color:#0A84FF;">SYSTEM AI ARCHITECT (צ'אט המערכת)</span>
-              <span class="awakening-step-sub" style="color:#0A84FF;">● מחובר ל-Gemini Flash AI בזמן אמת</span>
+              <span class="awakening-step-title" style="color:var(--accent);">SYSTEM AI ARCHITECT (צ'אט המערכת)</span>
+              <span class="awakening-step-sub" style="color:var(--accent);">● מחובר ל-Gemini Flash AI בזמן אמת</span>
             </div>
           </div>
-          <span class="quest-tag" style="background:rgba(10, 132, 255,0.15); border-color:#0A84FF; color:#0A84FF; font-size:10px;">LIVE CHAT</span>
+          <span class="quest-tag" style="background:rgba(var(--accent-rgb), 0.15); border-color:var(--accent); color:var(--accent); font-size:10px;">LIVE CHAT</span>
         </div>
 
         <!-- Chat messages stream container -->
@@ -2415,6 +2418,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=47"></script>
+  <script src="/app.js?v=48"></script>
 </body>
 </html>

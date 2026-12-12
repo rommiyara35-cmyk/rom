@@ -239,6 +239,26 @@ def detect_food_fluid(food_name, serving_size_g, serving_count=1.0):
     if total_g <= 0:
         return 0, None, None
 
+    # Whole-word matching (with an optional single Hebrew prefix letter) so that
+    # "פיתה" doesn't match "תה" and "חלבון" doesn't match "חלב".
+    tokens = [t for t in re.split(r"[^\w']+", fn) if t]
+    joined = " " + " ".join(tokens) + " "
+    prefixes = "והבלמשכ"
+
+    def has_kw(kw):
+        kw = kw.strip()
+        if " " in kw:
+            return (" " + kw + " ") in joined
+        for t in tokens:
+            if t == kw or (len(t) == len(kw) + 1 and t[0] in prefixes and t[1:] == kw):
+                return True
+        return False
+
+    class _Matcher:
+        def __contains__(self, kw):
+            return has_kw(kw)
+    fn = _Matcher()
+
     if "קוקוס" in fn:
         return int(round(total_g * 0.95)), "🥥", "מי קוקוס"
     if any(k in fn for k in ["קפה", "אספרסו", "אמריקנו", "הפוך", "קפוצ'ינו", "נס קפה", "לאטה", "אייס קפה"]):
@@ -255,7 +275,7 @@ def detect_food_fluid(food_name, serving_size_g, serving_count=1.0):
         return int(round(total_g * 1.00)), "⚡", "אלקטרוליטים"
     if any(k in fn for k in ["קולה", "סודה", "זירו", "ספרייט", "פאנטה", "מוגז", "משקה אנרגיה"]):
         return int(round(total_g * 0.95)), "🥤", "משקה מוגז"
-    if any(k in fn for k in ["מים", "מי "]):
+    if any(k in fn for k in ["מים", "מי"]):
         return int(round(total_g * 1.00)), "💧", "מים"
     if any(k in fn for k in ["משקה", "בירה", "סיידר", "קומבוצ'ה"]):
         return int(round(total_g * 0.90)), "🍺", "משקה"
@@ -746,6 +766,16 @@ class Database:
                 message TEXT NOT NULL,
                 recommendations_json TEXT DEFAULT '[]',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """)
+
+            # Daily health-skill XP ledger (sleep/steps bonus awarded once per shift day)
+            c.execute("""
+            CREATE TABLE IF NOT EXISTS health_xp_awards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                skill_code TEXT NOT NULL,
+                UNIQUE (date, skill_code)
             )
             """)
 
@@ -4392,10 +4422,12 @@ class HunterAIConsultant:
     def get_history(cls, conn, limit=50) -> list:
         c = conn.cursor()
         c.execute("""
-        SELECT id, sender, message, recommendations_json, created_at 
-        FROM ai_chat_messages 
-        ORDER BY id ASC 
-        LIMIT ?
+        SELECT * FROM (
+            SELECT id, sender, message, recommendations_json, created_at
+            FROM ai_chat_messages
+            ORDER BY id DESC
+            LIMIT ?
+        ) AS recent ORDER BY id ASC
         """, (limit,))
         rows = c.fetchall()
         messages = []
@@ -4914,6 +4946,30 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
     def do_OPTIONS(self):
         self._set_headers(204)
 
+    def handle_get_system_instance(self):
+        """Total user-generated records on this server (all dates). The client only
+        auto-restores its local snapshot onto a genuinely empty fresh instance."""
+        counts = {}
+        with Database.get_connection() as conn:
+            c = conn.cursor()
+            for table in ["daily_logs", "workout_logs", "water_logs", "medication_logs"]:
+                try:
+                    c.execute(f"SELECT COUNT(*) FROM {table}")
+                    counts[table] = c.fetchone()[0]
+                except Exception:
+                    counts[table] = 0
+            try:
+                c.execute("SELECT sync_source FROM garmin_health_logs WHERE sync_source IS NOT NULL")
+                counts["real_health_logs"] = sum(1 for r in c.fetchall()
+                                                 if r[0] not in SIMULATED_SYNC_SOURCES and r[0] != "watch_simulator")
+            except Exception:
+                counts["real_health_logs"] = 0
+        total = sum(counts.values())
+        self._set_headers(200)
+        # The deployed DB ships with a base profile, so only user logs decide "empty"
+        self.wfile.write(json.dumps({"total_records": total, "counts": counts, "is_empty": total == 0},
+                                    ensure_ascii=False).encode("utf-8"))
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -4930,6 +4986,8 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
             self.handle_get_history()
         elif path == "/api/backup":
             self.handle_get_backup()
+        elif path == "/api/system/instance":
+            self.handle_get_system_instance()
         elif path == "/api/network-ip":
             self._set_headers()
             self.wfile.write(json.dumps({"ip": get_local_ip(), "port": 8080}).encode("utf-8"))
@@ -5092,9 +5150,10 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     with Database.get_connection() as conn:
                         today = get_hunter_shift_date(conn, parsed_query.get("date", [None])[0])
                         c = conn.cursor()
-                        c.execute("DELETE FROM daily_logs WHERE date = ? AND food_name = ?", (today, name_param))
-                        c.execute("DELETE FROM water_logs WHERE date = ? AND (beverage_name = ? OR beverage_name = ? OR beverage_name LIKE ?)",
-                                  (today, f"{name_param} (נוזלים)", name_param, f"%{name_param}%"))
+                        # Delete a single matching entry (newest) and its single linked fluid row
+                        c.execute("DELETE FROM daily_logs WHERE id = (SELECT id FROM daily_logs WHERE date = ? AND food_name = ? ORDER BY id DESC LIMIT 1)", (today, name_param))
+                        c.execute("DELETE FROM water_logs WHERE id = (SELECT id FROM water_logs WHERE date = ? AND beverage_name = ? ORDER BY id DESC LIMIT 1)",
+                                  (today, f"{name_param.strip()} (נוזלים)"))
                         conn.commit()
                     self._set_headers(200)
                     self.wfile.write(json.dumps({"status": "deleted", "food_name": name_param}, ensure_ascii=False).encode("utf-8"))
@@ -6025,18 +6084,13 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 food_name = row["food_name"]
                 fn = food_name.strip()
                 dt = row["date"]
-                # Delete any associated fluid/water logs created for this food entry
+                # Delete the single fluid row that was auto-created for this food entry
                 c.execute("""
-                    DELETE FROM water_logs 
-                    WHERE date = ? 
-                      AND (
-                          beverage_name = ? 
-                          OR beverage_name = ? 
-                          OR beverage_name LIKE ?
-                      )
-                """, (dt, f"{fn} (נוזלים)", fn, f"%{fn}%"))
-                # Delete any duplicate entries for this food on this date
-                c.execute("DELETE FROM daily_logs WHERE date = ? AND food_name = ?", (dt, fn))
+                    DELETE FROM water_logs WHERE id = (
+                        SELECT id FROM water_logs WHERE date = ? AND beverage_name = ?
+                        ORDER BY id DESC LIMIT 1
+                    )
+                """, (dt, f"{fn} (נוזלים)"))
             c.execute("DELETE FROM daily_logs WHERE id=?", (log_id,))
             conn.commit()
         self._set_headers(200)
@@ -6824,9 +6878,10 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     c.execute("DELETE FROM water_logs")
                     for wl in water_logs:
                         c.execute("""
-                        INSERT INTO water_logs (date, amount_ml, timestamp)
-                        VALUES (?, ?, ?)
-                        """, (wl.get("date"), wl.get("amount_ml", 250), wl.get("timestamp", "12:00")))
+                        INSERT INTO water_logs (date, amount_ml, timestamp, beverage_type, beverage_name, beverage_icon)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """, (wl.get("date"), wl.get("amount_ml", 250), wl.get("timestamp", "12:00"),
+                              wl.get("beverage_type") or "water", wl.get("beverage_name") or "מים", wl.get("beverage_icon") or "💧"))
                     restored_summary["water_count"] = len(water_logs)
 
                 # 9. Restore Custom Foods
@@ -7312,10 +7367,17 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 sl_score = safe_float(merged.get("sleep_score"), 0)
                 sl_hours = safe_float(merged.get("sleep_hours"), 0)
                 steps = safe_int(merged.get("steps"), 0)
+                # Award each health skill bonus at most once per shift day (syncs repeat many times a day)
+                def award_once(skill_code, amount):
+                    c.execute("INSERT OR IGNORE INTO health_xp_awards (date, skill_code) VALUES (?, ?)", (today, skill_code))
+                    if c.rowcount == 1:
+                        HunterLevelingEngine.add_skill_exp(conn, skill_code, amount)
+                    conn.commit()
+
                 if sl_score >= 75 or sl_hours >= 7.0:
-                    HunterLevelingEngine.add_skill_exp(conn, "regeneration", 25)
+                    award_once("regeneration", 25)
                 if steps >= 8000:
-                    HunterLevelingEngine.add_skill_exp(conn, "shadow_sprint", 20)
+                    award_once("shadow_sprint", 20)
 
                 health_data = HunterHealthAIAdvisor.analyze_and_generate_insights(conn, today)
 
@@ -7378,8 +7440,10 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     pass
 
             if not extracted:
-                extracted = GarminDataEngine.generate_smart_diurnal_biometrics()
-                extracted["sync_source"] = "file_fallback"
+                # Never fall back to simulated biometrics: that would overwrite real watch/iPhone data.
+                self._set_headers(400)
+                self.wfile.write(json.dumps({"error": "לא הצלחנו לקרוא נתונים מהקובץ. נסה קובץ FIT/CSV/JSON תקין."}, ensure_ascii=False).encode("utf-8"))
+                return
 
             return self.handle_post_garmin_sync(extracted)
         except Exception as e:
@@ -7421,7 +7485,8 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 if row:
                     row_dict = dict(row)
                     # If the row already has real watch / iOS sensor data, PRESERVE IT!
-                    if row_dict.get("sync_source") in ["ios_shortcuts", "webhook", "manual", "bluetooth", "connect_iq"]:
+                    row_src = row_dict.get("sync_source")
+                    if row_src is not None and row_src not in SIMULATED_SYNC_SOURCES and row_src != "watch_simulator":
                         if "heart_rate" not in body and row_dict.get("heart_rate") is not None:
                             smart_bio["heart_rate"] = row_dict["heart_rate"]
                         if "resting_hr" not in body and row_dict.get("resting_hr") is not None:
@@ -7438,8 +7503,9 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                             smart_bio["stress_level"] = row_dict["stress_level"]
                         if "body_battery" not in body and row_dict.get("body_battery") is not None:
                             smart_bio["body_battery"] = row_dict["body_battery"]
-                        if "spo2_pct" not in body and row_dict.get("spo2_pct") is not None:
-                            smart_bio["spo2_pct"] = row_dict["spo2_pct"]
+                        for keep_key in ["spo2_pct", "respiration_rpm", "vo2_max", "hrv_status"]:
+                            if keep_key not in body and row_dict.get(keep_key) is not None:
+                                smart_bio[keep_key] = row_dict[keep_key]
                         smart_bio["sync_source"] = row_dict.get("sync_source")
                     else:
                         # Diurnal fallback: preserve highest steps & active calories
