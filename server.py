@@ -3987,7 +3987,8 @@ class GoalAdvisorAI:
 # Hunter AI Interactive Consultation & Directives Engine
 # -------------------------------------------------------------
 class HunterAIConsultant:
-    MODELS = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-pro"]
+    # gemini-1.5-flash / gemini-pro are retired; keep in step with the other AI engines
+    MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-3.1-flash-lite"]
 
     @classmethod
     def extract_biometrics_from_text(cls, text: str) -> dict:
@@ -4182,6 +4183,7 @@ class HunterAIConsultant:
         cur_prot = round(today_nutrition.get("prot", 0), 1)
 
         # 1. Try Gemini AI if API key is configured
+        gemini_error = None
         if GEMINI_API_KEY and user_message.strip():
             sys_prompt = f"""אתה ה-System AI של הצייד (Solo Leveling System AI Consultant).
 פרופיל הצייד:
@@ -4238,12 +4240,34 @@ class HunterAIConsultant:
                         txt = txt.strip()
                     parsed = json.loads(txt)
                     if "reply" in parsed:
+                        parsed["engine"] = "gemini"
                         return parsed
+                except urllib.error.HTTPError as e:
+                    err_body = ""
+                    try:
+                        err_body = e.read().decode("utf-8", "ignore")[:300]
+                    except Exception:
+                        pass
+                    print(f"HunterAIConsultant error with {model}: HTTP {e.code} {err_body}")
+                    gemini_error = "invalid_key" if e.code in (400, 401, 403) and "API key" in err_body else f"http_{e.code}"
+                    if gemini_error == "invalid_key":
+                        break  # same key fails on every model
                 except Exception as e:
                     print(f"HunterAIConsultant error with {model}: {e}")
+                    gemini_error = gemini_error or "unreachable"
 
         # 2. Rich Built-in Hunter Science Knowledge Base (Semantic Engine)
-        return cls._fallback_consultation_reply(user_message, profile, today_nutrition, today_water, today_supplements)
+        res = cls._fallback_consultation_reply(user_message, profile, today_nutrition, today_water, today_supplements)
+        res["engine"] = "fallback"
+        if not GEMINI_API_KEY:
+            res["ai_notice"] = "יועץ ה-AI במצב לא מקוון: לא הוגדר GEMINI_API_KEY בשרת. התשובה מגיעה מהמאגר המובנה."
+        elif gemini_error == "invalid_key":
+            res["ai_notice"] = "יועץ ה-AI במצב לא מקוון: מפתח Gemini בשרת אינו תקין (ייתכן שבוטל). התשובה מגיעה מהמאגר המובנה."
+        elif gemini_error:
+            res["ai_notice"] = "Gemini לא זמין כרגע. התשובה מגיעה מהמאגר המובנה."
+        if res.get("ai_notice") and isinstance(res.get("reply"), str):
+            res["reply"] = f"⚠️ {res['ai_notice']}\n\n" + res["reply"]
+        return res
 
     @classmethod
     def _fallback_consultation_reply(cls, msg: str, profile: dict, nut: dict, water: int, supps: list) -> dict:
@@ -6284,7 +6308,8 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
 
     def handle_post_ai_consult(self, body):
         try:
-            msg = str(body.get("message", "")).strip()
+            # The app sends {"question": ...}; older clients/Shortcuts send {"message": ...}
+            msg = str(body.get("message") or body.get("question") or "").strip()
             history = body.get("chat_history", [])
             with Database.get_connection() as conn:
                 res = HunterAIConsultant.consult(conn, msg, history)
