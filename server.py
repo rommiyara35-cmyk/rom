@@ -466,6 +466,8 @@ def _pg_translate_sql(sql):
     sql = re.sub(r"\bmin\(\s*(-?\d+(?:\.\d+)?)\s*,", r"LEAST(\1,", sql, flags=re.IGNORECASE)
     # ALTER TABLE ... ADD COLUMN must not abort the PG transaction when the column exists
     sql = re.sub(r"\bADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)", "ADD COLUMN IF NOT EXISTS ", sql, flags=re.IGNORECASE)
+    # ROUND(SUM(x), n): PG has round(numeric, int) only - cast REAL/double aggregates to numeric
+    sql = re.sub(r"\bROUND\(\s*((?:SUM|AVG|MAX|MIN)\([^()]*\))\s*,\s*(\d+)\s*\)", r"ROUND(CAST(\1 AS numeric), \2)", sql, flags=re.IGNORECASE)
     # LIKE -> ILIKE (SQLite LIKE is case-insensitive; PG LIKE is not)
     sql = re.sub(r"\bLIKE\b", "ILIKE", sql, flags=re.IGNORECASE)
     # INSERT OR IGNORE -> INSERT ... ON CONFLICT DO NOTHING
@@ -520,6 +522,24 @@ def _pg_translate_sql(sql):
     return "".join(out)
 
 
+def _pg_to_sqlite_value(v):
+    """Return values the way sqlite3 does, so JSON output and string handling stay identical:
+    TIMESTAMP -> 'YYYY-MM-DD HH:MM:SS', DATE -> 'YYYY-MM-DD', NUMERIC -> float."""
+    if isinstance(v, datetime.datetime):
+        return v.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(v, datetime.date):
+        return v.isoformat()
+    if isinstance(v, datetime.time):
+        return v.strftime("%H:%M:%S")
+    try:
+        import decimal
+        if isinstance(v, decimal.Decimal):
+            return float(v)
+    except Exception:
+        pass
+    return v
+
+
 class _CompatRow:
     """sqlite3.Row-compatible row for Postgres results.
 
@@ -529,7 +549,7 @@ class _CompatRow:
 
     def __init__(self, cols, vals):
         self._cols = list(cols)
-        self._vals = tuple(vals)
+        self._vals = tuple(_pg_to_sqlite_value(v) for v in vals)
         self._map = {c: i for i, c in enumerate(self._cols)}
 
     def __getitem__(self, key):
@@ -639,7 +659,15 @@ class _PGConnection:
         return self
 
     def __exit__(self, *args):
-        return self._raw.__exit__(*args)
+        # psycopg2's own context manager only commits/rolls back - it never closes.
+        # Close here so each request releases its connection (hosted Postgres has few slots).
+        try:
+            return self._raw.__exit__(*args)
+        finally:
+            try:
+                self._raw.close()
+            except Exception:
+                pass
 
 
 class Database:
