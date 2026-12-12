@@ -42,7 +42,8 @@ if os.path.exists(_env_path):
                 _k, _v = _line.split("=", 1)
                 os.environ.setdefault(_k.strip(), _v.strip())
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+# Strip whitespace/quotes that often sneak in when pasting the key into a dashboard
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip().strip("\"'").strip()
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -449,7 +450,7 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 USE_POSTGRES = bool(DATABASE_URL)
 
 # sync_source values that mean "simulated / estimated", never a real sensor.
-SIMULATED_SYNC_SOURCES = {"smart_diurnal", "attent_log", "simulated", "file_fallback", "smart_sync"}
+SIMULATED_SYNC_SOURCES = {"smart_diurnal", "attent_log", "simulated", "file_fallback", "smart_sync", "ios_shortcuts_test"}
 
 
 def _pg_translate_sql(sql):
@@ -460,6 +461,11 @@ def _pg_translate_sql(sql):
     # date('now') -> CURRENT_DATE  (multi-arg date('now','localtime') is NOT
     # translated on purpose: call sites were fixed to bind Python dates - M1)
     sql = re.sub(r"\bdate\s*\(\s*'now'\s*\)", "CURRENT_DATE", sql, flags=re.IGNORECASE)
+    # Scalar max(0, x) / min(100, x) (SQLite) -> GREATEST / LEAST (PG max/min are aggregate-only)
+    sql = re.sub(r"\bmax\(\s*(-?\d+(?:\.\d+)?)\s*,", r"GREATEST(\1,", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"\bmin\(\s*(-?\d+(?:\.\d+)?)\s*,", r"LEAST(\1,", sql, flags=re.IGNORECASE)
+    # ALTER TABLE ... ADD COLUMN must not abort the PG transaction when the column exists
+    sql = re.sub(r"\bADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)", "ADD COLUMN IF NOT EXISTS ", sql, flags=re.IGNORECASE)
     # LIKE -> ILIKE (SQLite LIKE is case-insensitive; PG LIKE is not)
     sql = re.sub(r"\bLIKE\b", "ILIKE", sql, flags=re.IGNORECASE)
     # INSERT OR IGNORE -> INSERT ... ON CONFLICT DO NOTHING
@@ -888,6 +894,18 @@ class Database:
                 except Exception:
                     pass
 
+            # Migration: AI target suggestions shown as an "apply" card under the advisor's reply
+            try:
+                c.execute("ALTER TABLE ai_chat_messages ADD COLUMN suggested_targets_json TEXT")
+            except Exception:
+                pass
+
+            # Migration: barcode column on food_items (custom products / barcode scanner)
+            try:
+                c.execute("ALTER TABLE food_items ADD COLUMN barcode TEXT")
+            except Exception:
+                pass
+
             # Migration: Ensure beverage columns exist in water_logs
             for col_def in [
                 ("beverage_type", "TEXT DEFAULT 'water'"),
@@ -1129,8 +1147,30 @@ class HunterLevelingEngine:
         return titles.get(rank, "Awakened Hunter")
 
     @staticmethod
+    def touch_streak(conn):
+        """Advance the daily activity streak once per shift day (any EXP-earning action counts)."""
+        c = conn.cursor()
+        try:
+            today = get_hunter_shift_date(conn)
+            c.execute("SELECT last_active_date, streak_days FROM hunter_profile WHERE id=1")
+            r = c.fetchone()
+            if not r:
+                return
+            last = (r["last_active_date"] or "")[:10]
+            streak = r["streak_days"] or 1
+            if last == today:
+                return
+            yesterday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
+            streak = streak + 1 if last == yesterday else 1
+            c.execute("UPDATE hunter_profile SET streak_days = ?, last_active_date = ? WHERE id=1", (streak, today))
+        except Exception as e:
+            print(f"touch_streak error: {e}")
+
+    @staticmethod
     def add_exp(conn, amount):
         c = conn.cursor()
+        if amount and amount > 0:
+            HunterLevelingEngine.touch_streak(conn)
         c.execute("SELECT level, exp, exp_to_next, rank, title, stats_str, stats_agi, stats_vit, stats_int, stats_per FROM hunter_profile WHERE id=1")
         row = c.fetchone()
         if not row:
@@ -1257,8 +1297,24 @@ class HunterAchievementEngine:
         level = prof["level"]
         streak = prof["streak_days"] or 1
 
-        c.execute("SELECT COUNT(*) FROM workout_logs")
+        c.execute("SELECT COUNT(*) FROM workout_logs WHERE workout_type = 'strength'")
         total_workouts = c.fetchone()[0]
+
+        c.execute("SELECT COALESCE(MAX(steps), 0) FROM garmin_health_logs WHERE sync_source IS NOT NULL AND sync_source NOT IN ('smart_diurnal', 'attent_log', 'simulated', 'file_fallback', 'smart_sync', 'watch_simulator', 'ios_shortcuts_test')")
+        max_real_steps = c.fetchone()[0] or 0
+
+        # Nutrition mastery: a day with protein target met and calories within +-10% of target
+        c.execute("SELECT target_calories, target_protein FROM hunter_profile WHERE id=1")
+        tgt = c.fetchone()
+        t_cal = float((tgt["target_calories"] if tgt else 0) or 0)
+        t_prot = float((tgt["target_protein"] if tgt else 0) or 0)
+        nutrition_mastered = False
+        if t_cal > 0 and t_prot > 0:
+            c.execute("SELECT date, SUM(calories) AS cals, SUM(protein) AS prot FROM daily_logs GROUP BY date")
+            for d in c.fetchall():
+                if (d["prot"] or 0) >= t_prot and abs((d["cals"] or 0) - t_cal) <= t_cal * 0.10:
+                    nutrition_mastered = True
+                    break
 
         c.execute("SELECT COUNT(*) FROM workout_logs WHERE workout_type IN ('run', 'cardio')")
         run_workouts = c.fetchone()[0]
@@ -1269,7 +1325,7 @@ class HunterAchievementEngine:
         c.execute("SELECT COALESCE(MAX(protein), 0) FROM daily_logs")
         max_protein = c.fetchone()[0]
 
-        c.execute("SELECT COALESCE(MAX(total_water), 0) FROM (SELECT SUM(amount_ml) as total_water FROM water_logs GROUP BY date)")
+        c.execute("SELECT COALESCE(MAX(total_water), 0) FROM (SELECT SUM(amount_ml) as total_water FROM water_logs GROUP BY date) AS daily_water")
         max_water_row = c.fetchone()
         max_water = max_water_row[0] if max_water_row else 0
 
@@ -1278,16 +1334,20 @@ class HunterAchievementEngine:
         current_achs = {r["code"]: r["unlocked"] for r in c.fetchall()}
 
         newly_unlocked = []
+        reward_exp_total = 0
 
         def trigger_unlock(code):
+            nonlocal reward_exp_total
             if current_achs.get(code) == 0:
                 c.execute("UPDATE hunter_achievements SET unlocked = 1, unlocked_at = CURRENT_TIMESTAMP WHERE code = ?", (code,))
                 c.execute("SELECT * FROM hunter_achievements WHERE code = ?", (code,))
                 row = dict(c.fetchone())
                 row["title"] = row.get("title_he")
                 row["description"] = row.get("desc_he")
-                row["reward_desc"] = f"+{row.get('target_val', 1) * 50 + 100} EXP"
+                reward = HunterAchievementEngine.reward_exp(row)
+                row["reward_desc"] = f"+{reward} EXP" if reward else "תואר צייד חדש"
                 row["tier_color"] = "gold"
+                reward_exp_total += reward
                 newly_unlocked.append(row)
 
         # Evaluate rules
@@ -1299,8 +1359,10 @@ class HunterAchievementEngine:
             trigger_unlock("unbroken_streak")
         if total_workouts >= 5:
             trigger_unlock("colossus_warrior")
-        if run_workouts >= 1:
+        if run_workouts >= 1 or max_real_steps >= 10000:
             trigger_unlock("shadow_stride")
+        if nutrition_mastered:
+            trigger_unlock("nutrition_master")
         if max_water >= 3000:
             trigger_unlock("oceanic_vitality")
         if supp_days >= 3:
@@ -1316,8 +1378,20 @@ class HunterAchievementEngine:
         if level >= 100:
             trigger_unlock("shadow_monarch")
 
+        # Grant the advertised reward. Added straight to exp (not via add_exp, which would
+        # recurse back here); any level-up it enables is applied on the next add_exp call.
+        if reward_exp_total > 0:
+            c.execute("UPDATE hunter_profile SET exp = exp + ? WHERE id=1", (reward_exp_total,))
+
         conn.commit()
         return newly_unlocked
+
+    @staticmethod
+    def reward_exp(ach):
+        """EXP reward per achievement. Rank milestones grant a title instead of EXP."""
+        if (ach.get("category") or "") == "rank" or ach.get("code") == "the_awakening":
+            return 0
+        return 100 + 50 * min(int(ach.get("target_val") or 1), 10)
 
     @staticmethod
     def add_skill_exp(conn, skill_code, amount):
@@ -1491,6 +1565,32 @@ class GarminDataEngine:
     universal webhooks (iOS Shortcuts / Apple Health), and intelligent diurnal simulation.
     """
     @staticmethod
+    def parse_sleep_hours(raw):
+        """Sleep duration in hours from Shortcuts/HealthKit formats: 7.5, "7:30", "7 hr 30 min",
+        "7 שעות 30 דקות", seconds (27000), minutes (450) or a list of segments (summed)."""
+        import re
+        if isinstance(raw, str):
+            t = raw.strip().lower()
+            m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", t)
+            if m:
+                return int(m.group(1)) + int(m.group(2)) / 60.0
+            m = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours|שעות|שעה|ש['׳])\b\.?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes|דקות|דק['׳]?))?", t)
+            if m:
+                return float(m.group(1)) + (int(m.group(2)) / 60.0 if m.group(2) else 0.0)
+            m = re.fullmatch(r"(\d+)\s*(?:m|min|mins|minutes|דקות)", t)
+            if m:
+                return int(m.group(1)) / 60.0
+        total = GarminDataEngine.clean_biometric_number(raw, mode="sum")
+        if total is None:
+            return None
+        val = float(total)
+        if val > 1440.0:  # seconds (e.g. 27000s from HealthKit)
+            val = val / 3600.0
+        elif val > 24.0:  # minutes (e.g. 450m, or summed minute segments)
+            val = val / 60.0
+        return val
+
+    @staticmethod
     def clean_biometric_number(val, mode="latest"):
         if val is None:
             return None
@@ -1521,8 +1621,15 @@ class GarminDataEngine:
                 return cleaned[-1]
         if isinstance(val, str):
             import re
-            # Remove thousand separators like 1,500 while keeping lists like 10, 20 intact
-            val_clean = re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))', '', val.strip())
+            # Commas: "1,500" / "12,345" are thousands; "7,5" is a decimal comma; anything else
+            # (e.g. "1200,340,560") is a list separator - never glue list items into one number
+            def _fix_commas(tok):
+                if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", tok):
+                    return tok.replace(",", "")
+                if re.fullmatch(r"[-+]?\d+,\d{1,2}", tok):
+                    return tok.replace(",", ".")
+                return tok.replace(",", " ")
+            val_clean = " ".join(_fix_commas(t) for t in re.split(r"\s+", val.strip()) if t)
             nums = re.findall(r"[-+]?\d*\.?\d+", val_clean)
             if nums:
                 try:
@@ -1585,13 +1692,8 @@ class GarminDataEngine:
         # Sleep Score & Hours
         sleep_hours_val = get_val(["sleep_hours", "sleepDurationHours", "sleepHours", "sleep_duration", "asleep_hours", "hours", "שעות שינה", "שעות_שינה", "משך שינה", "שינה", "sleep", "sleep_time"])
         if sleep_hours_val is not None:
-            clean = GarminDataEngine.clean_biometric_number(sleep_hours_val, mode="latest")
-            if clean is not None:
-                val = float(clean)
-                if val > 1440.0:  # in seconds (e.g. 27000s from HealthKit)
-                    val = val / 3600.0
-                elif val > 24.0:  # in minutes (e.g. 450m)
-                    val = val / 60.0
+            val = GarminDataEngine.parse_sleep_hours(sleep_hours_val)
+            if val is not None and 0 < val <= 24:
                 bio["sleep_hours"] = round(val, 1)
 
         sleep_score_val = get_val(["sleep_score", "sleepScore", "sleep_quality", "sleepquality", "ציון שינה", "ציון_שינה", "איכות שינה", "איכות_שינה", "score"])
@@ -1672,12 +1774,12 @@ class GarminDataEngine:
         act_k = payload.get("activity") or payload.get("workout")
         if isinstance(act_k, dict):
             activity["name"] = act_k.get("name") or act_k.get("type") or "אימון Garmin Venu 4"
-            activity["calories"] = int(float(act_k.get("calories", 0)))
-            activity["duration_minutes"] = int(float(act_k.get("duration_minutes") or act_k.get("duration") or 35))
+            activity["calories"] = safe_int(GarminDataEngine.clean_biometric_number(act_k.get("calories"), "sum"), 0)
+            activity["duration_minutes"] = safe_int(GarminDataEngine.clean_biometric_number(act_k.get("duration_minutes") or act_k.get("duration"), "sum"), 35) or 35
         elif "workout_name" in payload or "workout_type" in payload:
             activity["name"] = payload.get("workout_name") or payload.get("workout_type") or "אימון Garmin Venu 4"
-            activity["calories"] = int(float(payload.get("workout_calories") or payload.get("active_calories", 300)))
-            activity["duration_minutes"] = int(float(payload.get("duration_minutes") or 35))
+            activity["calories"] = safe_int(GarminDataEngine.clean_biometric_number(payload.get("workout_calories") or payload.get("active_calories"), "sum"), 300)
+            activity["duration_minutes"] = safe_int(GarminDataEngine.clean_biometric_number(payload.get("duration_minutes"), "sum"), 35) or 35
 
         return bio, activity
 
@@ -2505,10 +2607,18 @@ class HunterHealthAIAdvisor:
             })
 
         # 3. Garmin Active Burn & Calorie Adjustment
-        act_cals = garmin["active_calories"]
-        steps = garmin["steps"]
-        effective_cal_tgt = profile["target_calories"] + act_cals
-        if act_cals > 150:
+        act_cals = garmin["active_calories"] or 0
+        steps = garmin["steps"] or 0
+        # Only a REAL watch reading can raise the budget (never simulated estimates), and only the
+        # burn above what the TDEE activity multiplier already budgets for (avoids double counting).
+        act_is_real = "active_calories" not in (garmin.get("_simulated_fields") or [])
+        try:
+            activity_allowance = max(0, int(profile.get("tdee") or 0) - round(int(profile.get("bmr") or 0) * 1.2))
+        except Exception:
+            activity_allowance = 0
+        extra_burn = max(0, int(act_cals) - activity_allowance) if act_is_real else 0
+        effective_cal_tgt = profile["target_calories"] + extra_burn
+        if extra_burn > 150:
             insights.append({
                 "id": "garmin_metabolic_burn",
                 "category": "nutrition",
@@ -2516,7 +2626,7 @@ class HunterHealthAIAdvisor:
                 "icon": "🔥",
                 "tag": "שריפה אקטיבית מ-Garmin",
                 "title": "התאמת יעד קלורי דינמית",
-                "message": f"השעון זיהה {steps:,} צעדים ושריפה פעילה של {act_cals} קק\"ל. כדי לא להיכנס לגרעון אגרסיבי מדי שמפרק שריר, תקציב הקלוריות היומי עודכן מ-{profile['target_calories']} ל-{effective_cal_tgt} קק\"ל.",
+                "message": f"השעון זיהה {steps:,} צעדים ושריפה פעילה של {act_cals} קק\"ל ({extra_burn} מעבר לפעילות שכבר מחושבת ביעד). כדי לא להיכנס לגרעון אגרסיבי מדי שמפרק שריר, תקציב הקלוריות היומי עודכן מ-{profile['target_calories']} ל-{effective_cal_tgt} קק\"ל.",
                 "action_text": f"תקציב קלורי מורחב: {effective_cal_tgt} kcal"
             })
 
@@ -2535,6 +2645,8 @@ class HunterHealthAIAdvisor:
             "all_meds": meds,
             "insights": insights,
             "effective_target_calories": effective_cal_tgt,
+            # Attent raises the hydration target by +500 ml while it is active
+            "effective_target_water": int(profile.get("target_water") or 3000) + (500 if (attent_info and attent_info.get("is_active")) else 0),
             "calculated_fatigue": calculated_fatigue
         }
 
@@ -2566,8 +2678,9 @@ class HunterHealthAIAdvisor:
         c.execute("SELECT * FROM medication_logs WHERE date = ? ORDER BY id DESC", (today,))
         meds = [dict(r) for r in c.fetchall()]
         attent_taken = any(m["med_name"].lower() == "attent" for m in meds)
-        attent_dose = meds[0]["dose_mg"] if attent_taken else 0
-        attent_time = meds[0]["timestamp"] if attent_taken else None
+        attent_meds = [m for m in meds if (m.get("med_name") or "").lower() == "attent"]
+        attent_dose = sum(int(m.get("dose_mg") or 0) for m in attent_meds) if attent_taken else 0
+        attent_time = attent_meds[0]["timestamp"] if attent_taken else None
 
         c.execute("SELECT * FROM supplements_log WHERE date = ? ORDER BY id ASC", (today,))
         supps = [dict(r) for r in c.fetchall()]
@@ -2595,10 +2708,10 @@ class HunterHealthAIAdvisor:
         target_p = max(1, profile.get("target_protein", 160))
         p_ratio = min(1.2, nutrition["protein"] / target_p)
         c_ratio = min(1.3, nutrition["calories"] / target_cals)
-        nutrition_factor = (min(1.0, p_ratio) * 0.6) + (1.0 - abs(1.0 - c_ratio) * 0.4)
+        nutrition_factor = (min(1.0, p_ratio) * 0.6) + ((1.0 - min(1.0, abs(1.0 - c_ratio))) * 0.4)
         nutrition_component = max(5.0, nutrition_factor * 25.0)
 
-        water_target = max(1, profile.get("target_water", 3000))
+        water_target = max(1, int(profile.get("target_water") or 3000) + (500 if (attent_info and attent_info.get("is_active")) else 0))
         water_ratio = min(1.0, water_ml / water_target)
         supp_count = len(supps)
         vitality_component = (water_ratio * 12.0) + (min(4, supp_count) * 2.0)
@@ -2905,7 +3018,7 @@ class HunterLongTermScienceEngine:
         c.execute("SELECT * FROM hunter_profile WHERE id = 1")
         prof_row = c.fetchone()
         profile = dict(prof_row) if prof_row else {}
-        weight_kg = float(profile.get("weight_kg", 75.0))
+        weight_kg = float(profile.get("weight") or profile.get("weight_kg") or 75.0)
         target_calories = int(profile.get("target_calories", 2200))
         target_protein = int(profile.get("target_protein", 160))
         target_water = int(profile.get("target_water", 3000))
@@ -3552,6 +3665,9 @@ class FoodChatAI:
     def parse(cls, user_text: str) -> dict:
         """Call Gemini text API to parse a free-text food description with fallbacks."""
         if not GEMINI_API_KEY:
+            local_result = cls.fallback_parse_from_db(user_text)
+            if local_result and local_result.get("items"):
+                return local_result
             return {"error": "GEMINI_API_KEY not configured", "items": []}
 
         prompt = cls.PROMPT_TEMPLATE.replace("{user_text}", user_text)
@@ -3680,21 +3796,26 @@ class FoodChatAI:
             for pat, db_name, default_g in FOOD_RULES:
                 m = re.search(pat, text_lower)
                 if m:
-                    item = next((f for f in foods if f['name_he'] == db_name), None)
-                    if item and not any(x['name_he'] == db_name for x in matched):
-                        start_pos = max(0, m.start() - 15)
-                        end_pos = min(len(text_lower), m.end() + 15)
-                        context_str = text_lower[start_pos:end_pos]
-
-                        num_m = re.search(r'(\d+)\s*(?:גרם|ג[\'׳]?|g)?', context_str)
+                    # Exact name first; fresh databases use slightly longer names ("ביצה גדולה שלמה (L - כ-60 גרם)")
+                    base_name = db_name.split(" (")[0].strip()
+                    item = next((f for f in foods if f['name_he'] == db_name), None) or \
+                           next((f for f in foods if (f['name_he'] or '').startswith(base_name)), None)
+                    if item and not any(x['name_he'] == item['name_he'] for x in matched):
+                        # Quantity = the number closest BEFORE the food ("2 ביצים", "200 גרם אורז"),
+                        # otherwise the first number right after it ("ביצים 2")
+                        left = text_lower[max(0, m.start() - 15):m.start()]
+                        right = text_lower[m.end():min(len(text_lower), m.end() + 12)]
+                        left_nums = list(re.finditer(r'(\d+(?:\.\d+)?)\s*(גרם|ג[\'׳]|g\b)?', left))
+                        num_m = left_nums[-1] if left_nums else re.search(r'(\d+(?:\.\d+)?)\s*(גרם|ג[\'׳]|g\b)?', right)
+                        context_str = num_m.group(0) if num_m else ""
                         grams = default_g
                         if num_m:
                             val = float(num_m.group(1))
-                            if 'גרם' in context_str or val > 20:
+                            if num_m.group(2) or val > 20:
                                 grams = val
                             else:
                                 grams = default_g * val
-                        elif 'חצי' in context_str:
+                        elif 'חצי' in left or 'חצי' in right:
                             grams = round(default_g * 0.5)
 
                         ratio = grams / (item['serving_size_g'] or 100)
@@ -3815,7 +3936,7 @@ class GoalAdvisorAI:
 
         # Weight extraction (e.g. משקל 83, שוקל 83.5, המשקל שלי 83, 83 ק"ג)
         w_match = re.search(
-            r'(?:המשקל\s*שלי(?:\s*הוא|\s*זה)?|משקלי(?:\s*הוא)?|משקל\s*שלי|שוקל|ב?משקל|עדכן\s*משקל(?:\s*ל)?|משקל\s*נוכחי|weight)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?',
+            r'(?:\bהמשקל\s*שלי(?:\s*הוא|\s*זה)?|\bמשקלי(?:\s*הוא)?|\bמשקל\s*שלי|\bשוקלת?|\bעדכן\s*משקל(?:\s*ל)?|\bמשקל\s*נוכחי|\bweight)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?\b(?!\s*(?:אפשרו|פעמים|חזרות|סטים))',
             text_lower
         )
         if w_match:
@@ -3826,14 +3947,17 @@ class GoalAdvisorAI:
 
         # Target Weight extraction
         tw_match = re.search(
-            r'(?:יעד(?:\s*המשקל)?|משקל\s*יעד|להגיע\s*ל(?:משקל)?|מטרה\s*(?:היא|שלי)?(?:\s*להיות)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?',
+            r'(?:\bיעד\s*המשקל|\bמשקל\s*(?:ה)?יעד|\bלהגיע\s*למשקל(?:\s*של)?|\bיעד|\bלהגיע\s*ל-?|\bמטרה\s*(?:היא|שלי)?(?:\s*להיות)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ק["״]?ג|קילו|kg)?(?!\d|\s*(?:%|אחוז|גרם|g\b|צעד|קלור|kcal|מ"ל|ml|ליטר))',
             text_lower
         )
-        if tw_match: target_weight = float(tw_match.group(1))
+        if tw_match and (tw_match.group(2) or "משקל" in tw_match.group(0)):
+            target_weight = float(tw_match.group(1))
 
         # Age extraction
-        a_match = re.search(r'(?:בן|גילי|הגיל\s*שלי(?:\s*הוא)?|ב?גיל|age)\s*[:=]?\s*(\d+)', text_lower)
-        if a_match: age = int(a_match.group(1))
+        a_match = re.search(r'(?:\bבן|\bבת|\bגילי|\bהגיל\s*שלי(?:\s*הוא)?|\bב?גיל|\bage)\s*[:=]?\s*(\d{1,3})\b(?!\s*(?:פרוס|ביצ|גרם|כוס|יח|דק|שעות|ק["״]?ג|קילו))', text_lower)
+        if a_match and 10 <= int(a_match.group(1)) <= 100: age = int(a_match.group(1))
+        if not (30 <= float(weight or 0) <= 300): weight = float(user_profile.get("weight") or 78.0)
+        if target_weight and not (30 <= float(target_weight) <= 300): target_weight = 0.0
 
         # First attempt Gemini AI
         if GEMINI_API_KEY and goal_text.strip():
@@ -4028,7 +4152,7 @@ class HunterAIConsultant:
 
         # Weight extraction
         w_match = re.search(
-            r'(?:המשקל\s*שלי(?:\s*הוא|\s*זה)?|משקלי(?:\s*הוא)?|משקל\s*שלי|שוקל|ב?משקל|עדכן\s*משקל(?:\s*ל)?|משקל\s*נוכחי|weight)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?',
+            r'(?:\bהמשקל\s*שלי(?:\s*הוא|\s*זה)?|\bמשקלי(?:\s*הוא)?|\bמשקל\s*שלי|\bשוקלת?|\bעדכן\s*משקל(?:\s*ל)?|\bמשקל\s*נוכחי|\bweight)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?\b(?!\s*(?:אפשרו|פעמים|חזרות|סטים))',
             text_lower
         )
         if w_match:
@@ -4039,14 +4163,28 @@ class HunterAIConsultant:
 
         # Target Weight extraction
         tw_match = re.search(
-            r'(?:יעד(?:\s*המשקל)?|משקל\s*יעד|להגיע\s*ל(?:משקל)?|מטרה\s*(?:היא|שלי)?(?:\s*להיות)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:ק["״]?ג|קילו|kg)?',
+            r'(?:\bיעד\s*המשקל|\bמשקל\s*(?:ה)?יעד|\bלהגיע\s*למשקל(?:\s*של)?|\bיעד|\bלהגיע\s*ל-?|\bמטרה\s*(?:היא|שלי)?(?:\s*להיות)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ק["״]?ג|קילו|kg)?(?!\d|\s*(?:%|אחוז|גרם|g\b|צעד|קלור|kcal|מ"ל|ml|ליטר))',
             text_lower
         )
-        if tw_match: res["target_weight"] = float(tw_match.group(1))
+        if tw_match and (tw_match.group(2) or "משקל" in tw_match.group(0)):
+            res["target_weight"] = float(tw_match.group(1))
 
         # Age extraction
-        a_match = re.search(r'(?:בן|גילי|הגיל\s*שלי(?:\s*הוא)?|ב?גיל|age)\s*[:=]?\s*(\d+)', text_lower)
+        a_match = re.search(r'(?:\bבן|\bבת|\bגילי|\bהגיל\s*שלי(?:\s*הוא)?|\bב?גיל|\bage)\s*[:=]?\s*(\d{1,3})\b(?!\s*(?:פרוס|ביצ|גרם|כוס|יח|דק|שעות|ק["״]?ג|קילו))', text_lower)
         if a_match: res["age"] = int(a_match.group(1))
+
+        # "יעד 75 ק"ג" is a target, not the current weight
+        if not w_match and res.get("weight") is not None and res.get("weight") == res.get("target_weight"):
+            res.pop("weight")
+        # Plausibility gate: an unrelated number in a chat message must never rewrite the profile
+        if "weight" in res and not (30 <= res["weight"] <= 300):
+            res.pop("weight")
+        if "age" in res and not (10 <= res["age"] <= 100):
+            res.pop("age")
+        if "target_weight" in res and not (30 <= res["target_weight"] <= 300):
+            res.pop("target_weight")
+        if "height" in res and not (100 <= res["height"] <= 250):
+            res.pop("height")
 
         return res
 
@@ -4121,18 +4259,18 @@ class HunterAIConsultant:
         if updated_bio:
             prefix = f"⚡ **המערכת עדכנה בהצלחה את הנתונים שלך:** {', '.join(updated_bio)}!\nה-BMR וה-TDEE חושבו מחדש.\n\n"
             result["reply"] = prefix + result.get("reply", "")
-            if "suggested_targets" not in result or not result["suggested_targets"]:
-                result["suggested_targets"] = {}
-            for k, v in bio.items():
-                result["suggested_targets"][k] = v
+
+        # AI-proposed targets are only a suggestion (validated); the user applies them from the card
+        result["suggested_targets"] = cls.validate_targets(result.get("suggested_targets"))
+        suggested_json = json.dumps(result["suggested_targets"], ensure_ascii=False) if result["suggested_targets"] else None
 
         # 1. Save user message to database
         c.execute("INSERT INTO ai_chat_messages (sender, message) VALUES (?, ?)", ("user", user_message))
 
         # 2. Save system reply to database
         recs_json = json.dumps(result.get("recommendations", []), ensure_ascii=False)
-        c.execute("INSERT INTO ai_chat_messages (sender, message, recommendations_json) VALUES (?, ?, ?)", 
-                  ("system", result["reply"], recs_json))
+        c.execute("INSERT INTO ai_chat_messages (sender, message, recommendations_json, suggested_targets_json) VALUES (?, ?, ?, ?)",
+                  ("system", result["reply"], recs_json, suggested_json))
 
         # 3. Save recommendations to active directives table
         for rec in result.get("recommendations", []):
@@ -4145,18 +4283,7 @@ class HunterAIConsultant:
                     c.execute("INSERT INTO ai_recommendations (title, content, category, is_active) VALUES (?, ?, ?, 1)",
                               (title, content, category))
 
-        # 4. If suggested targets exist, apply them
-        if result.get("suggested_targets"):
-            st = result["suggested_targets"]
-            fields = []
-            vals = []
-            for k in ["target_calories", "target_protein", "target_carbs", "target_fats", "target_water", "target_weight", "height", "weight", "age"]:
-                if k in st and st[k] is not None:
-                    fields.append(f"{k} = ?")
-                    vals.append(st[k])
-            if fields:
-                vals.append(1)
-                c.execute(f"UPDATE hunter_profile SET {', '.join(fields)}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", vals)
+        # 4. Suggested targets are NOT applied here: the chat card lets the user approve them
 
         # Also update headline/tip on profile if provided
         if result.get("headline"):
@@ -4211,7 +4338,7 @@ class HunterAIConsultant:
       "category": "nutrition / training / supplements / recovery / hydration"
     }}
   ],
-  "suggested_targets": {{}},
+  "suggested_targets": {{}},  // רק אם הצייד ביקש לשנות יעדים: מפתחות target_calories, target_protein, target_water (מ"ל), target_weight (ק"ג) - מספרים בלבד
   "followup_chips": ["שאלה להמשך 1", "שאלה להמשך 2"]
 }}
 """
@@ -4447,7 +4574,7 @@ class HunterAIConsultant:
         c = conn.cursor()
         c.execute("""
         SELECT * FROM (
-            SELECT id, sender, message, recommendations_json, created_at
+            SELECT id, sender, message, recommendations_json, suggested_targets_json, created_at
             FROM ai_chat_messages
             ORDER BY id DESC
             LIMIT ?
@@ -4461,6 +4588,11 @@ class HunterAIConsultant:
                 m["recommendations"] = json.loads(m.get("recommendations_json") or "[]")
             except Exception:
                 m["recommendations"] = []
+            try:
+                st = json.loads(m.pop("suggested_targets_json", None) or "{}")
+                m["suggested_targets"] = st if isinstance(st, dict) and st else None
+            except Exception:
+                m["suggested_targets"] = None
             messages.append(m)
         return messages
 
@@ -4485,16 +4617,47 @@ class HunterAIConsultant:
         c.execute("DELETE FROM ai_recommendations WHERE id = ?", (rec_id,))
         conn.commit()
 
+    TARGET_RANGES = {
+        "target_calories": (1000, 6000), "target_protein": (30, 400), "target_carbs": (0, 900),
+        "target_fats": (15, 300), "target_water": (1000, 8000), "target_weight": (30, 300),
+        "height": (100, 250), "weight": (30, 300), "age": (10, 100),
+    }
+    TARGET_ALIASES = {"calories": "target_calories", "protein": "target_protein", "carbs": "target_carbs",
+                      "fats": "target_fats", "water": "target_water"}
+
+    @classmethod
+    def validate_targets(cls, raw) -> dict:
+        """Keep only known numeric targets inside sane ranges (AI output and client input alike)."""
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for k, v in raw.items():
+            key = cls.TARGET_ALIASES.get(k, k)
+            if key not in cls.TARGET_RANGES or isinstance(v, bool):
+                continue
+            try:
+                num = float(v)
+            except (TypeError, ValueError):
+                continue
+            lo, hi = cls.TARGET_RANGES[key]
+            if lo <= num <= hi:
+                out[key] = round(num, 1) if key in ("target_weight", "weight", "height") else int(round(num))
+        return out
+
     @classmethod
     def apply_targets(cls, conn, body: dict) -> dict:
         c = conn.cursor()
-        allowed = ["target_calories", "target_protein", "target_carbs", "target_fats", "target_water", "target_weight", "goal", "height", "weight", "age", "sex"]
+        clean = cls.validate_targets(body)
+        if isinstance(body, dict):
+            if body.get("goal") in ("cut", "bulk", "maintain", "recomp"):
+                clean["goal"] = body["goal"]
+            if body.get("sex") in ("male", "female"):
+                clean["sex"] = body["sex"]
         fields = []
         vals = []
-        for k in allowed:
-            if k in body and body[k] is not None:
-                fields.append(f"{k} = ?")
-                vals.append(body[k])
+        for k, v in clean.items():
+            fields.append(f"{k} = ?")
+            vals.append(v)
         if fields:
             vals.append(1)
             c.execute(f"UPDATE hunter_profile SET {', '.join(fields)}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", vals)
@@ -5315,7 +5478,7 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 elif cat in ("alchemy", "milestone"):
                     tier_color = "purple"
 
-                reward = f"+{a.get('target_val', 1) * 50 + 100} EXP"
+                reward = f"+{HunterAchievementEngine.reward_exp(a)} EXP"
                 if cat == "rank":
                     reward = "תואר צייד חדש • עליית כוח"
                 elif code == "shadow_monarch":
@@ -5539,10 +5702,12 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     "meal_count": m_info["meal_count"]
                 })
 
-            divisor = max(1, active_days_count) if active_days_count > 0 else 7
-            avg_cal = round(total_cals / divisor)
-            avg_prot = round(total_prot / divisor, 1)
-            avg_water = round(total_water / divisor)
+            # Nutrition averages count only days with meals; water averages only days with water
+            meal_days = sum(1 for r in daily_records if r["meal_count"] > 0)
+            water_days = sum(1 for r in daily_records if r["water_ml"] > 0)
+            avg_cal = round(total_cals / meal_days) if meal_days else 0
+            avg_prot = round(total_prot / meal_days, 1) if meal_days else 0
+            avg_water = round(total_water / water_days) if water_days else 0
 
             prot_adherence = min(100, round((avg_prot / max(1, target_prot)) * 100))
             cal_adherence = min(100, round((1.0 - abs(avg_cal - target_cal) / max(1, target_cal)) * 100))
@@ -5750,6 +5915,11 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
             c = conn.cursor()
             # Step 1: Calculate "today" using the CURRENT (old) shift mode BEFORE updating the profile
             old_shift_date = get_hunter_shift_date(conn)
+            try:
+                c.execute("SELECT day_reset_hour FROM hunter_profile WHERE id = 1")
+                old_reset_h = int((c.fetchone() or {"day_reset_hour": 0})["day_reset_hour"] or 0)
+            except Exception:
+                old_reset_h = 0
 
             # Step 2: Update the profile to the new mode
             c.execute("UPDATE hunter_profile SET shift_mode = ?, day_reset_hour = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1", (mode, reset_h))
@@ -5764,7 +5934,10 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 tables = ["daily_logs", "water_logs", "medication_logs", "supplements_log", "workout_logs"]
                 for tbl in tables:
                     try:
-                        c.execute(f"UPDATE {tbl} SET date = ? WHERE date = ? AND timestamp >= '00:00' AND timestamp <= '08:00'", (new_shift_date, old_shift_date))
+                        # Only records from the post-midnight window before the (larger) reset hour move days
+                        window_end = f"{max(old_reset_h, reset_h, 1):02d}:00"
+                        c.execute(f"UPDATE {tbl} SET date = ? WHERE date = ? AND timestamp >= '00:00' AND timestamp < ?",
+                                  (new_shift_date, old_shift_date, window_end))
                     except Exception:
                         pass
                 conn.commit()
@@ -6611,7 +6784,7 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     c_pts = max(0, 25 - int(abs(nutr["total_calories"] - c_target) / 60))
                     w_pts = min(20, int((water_ml / max(1, w_target)) * 20))
                     train_pts = 15 if len(w_list) > 0 else 0
-                    sleep_pts = 10 if (g and g.get("sleep_hours", 0) >= 7.0) else 5
+                    sleep_pts = 10 if (g and (g.get("sleep_hours") or 0) >= 7.0) else 5
                     score = min(100, max(20, p_pts + c_pts + w_pts + train_pts + sleep_pts))
 
                 days_data[day_key] = {
@@ -6732,6 +6905,12 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
             c.execute("SELECT * FROM hunter_achievements ORDER BY id ASC")
             achievements = [dict(r) for r in c.fetchall()]
 
+            # AI chat history & saved directives (lost on every redeploy otherwise)
+            c.execute("SELECT * FROM ai_chat_messages ORDER BY id ASC")
+            ai_chat = [dict(r) for r in c.fetchall()]
+            c.execute("SELECT * FROM ai_recommendations ORDER BY id ASC")
+            ai_recs = [dict(r) for r in c.fetchall()]
+
         now_str = get_israel_now().strftime("%Y-%m-%d_%H%M")
         backup_payload = {
             "system_name": "Solo Leveling Fitness System",
@@ -6753,6 +6932,8 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
             "water_logs": water_logs,
             "water": water_logs,
             "custom_foods": custom_foods,
+            "ai_chat_messages": ai_chat,
+            "ai_recommendations": ai_recs,
             "counts": {
                 "skills": len(skills),
                 "achievements": len(achievements),
@@ -6791,9 +6972,12 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
             with Database.get_connection() as conn:
                 c = conn.cursor()
 
-                # 1. Restore Profile
+                # 1. Restore Profile (only columns that exist: older/newer backups and injection-safe)
                 if profile and isinstance(profile, dict):
-                    cols = [k for k in profile.keys() if k not in ("id", "updated_at")]
+                    c.execute("SELECT * FROM hunter_profile WHERE id = 1")
+                    c.fetchall()
+                    known_cols = {d[0] for d in (c.description or [])}
+                    cols = [k for k in profile.keys() if k not in ("id", "updated_at") and k in known_cols]
                     if cols:
                         set_clause = ", ".join([f"{k} = ?" for k in cols])
                         vals = [profile[k] for k in cols] + [1]
@@ -6852,15 +7036,17 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     c.execute("DELETE FROM garmin_health_logs")
                     for g in garmin_logs:
                         c.execute("""
-                        INSERT OR REPLACE INTO garmin_health_logs (
+                        INSERT INTO garmin_health_logs (
                             date, timestamp, heart_rate, resting_hr, sleep_score, sleep_hours,
-                            stress_level, body_battery, steps, active_calories, spo2_pct, respiration_rpm
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            stress_level, body_battery, steps, active_calories, spo2_pct, respiration_rpm,
+                            vo2_max, hrv_status, sync_source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, (
-                            g.get("date"), g.get("timestamp", "08:00"), g.get("heart_rate", 68),
-                            g.get("resting_hr", 58), g.get("sleep_score", 82), g.get("sleep_hours", 7.2),
-                            g.get("stress_level", 28), g.get("body_battery", 75), g.get("steps", 8500),
-                            g.get("active_calories", 450), g.get("spo2_pct", 98), g.get("respiration_rpm", 14)
+                            g.get("date"), g.get("timestamp", "08:00"), g.get("heart_rate"),
+                            g.get("resting_hr"), g.get("sleep_score"), g.get("sleep_hours"),
+                            g.get("stress_level"), g.get("body_battery"), g.get("steps"),
+                            g.get("active_calories"), g.get("spo2_pct"), g.get("respiration_rpm"),
+                            g.get("vo2_max"), g.get("hrv_status"), g.get("sync_source") or "smart_diurnal"
                         ))
                     restored_summary["garmin_count"] = len(garmin_logs)
 
@@ -6903,16 +7089,23 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                     c.execute("DELETE FROM water_logs")
                     for wl in water_logs:
                         c.execute("""
-                        INSERT INTO water_logs (date, amount_ml, timestamp, beverage_type, beverage_name, beverage_icon)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO water_logs (date, amount_ml, timestamp, beverage_type, beverage_name, beverage_icon, caffeine_mg)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """, (wl.get("date"), wl.get("amount_ml", 250), wl.get("timestamp", "12:00"),
-                              wl.get("beverage_type") or "water", wl.get("beverage_name") or "מים", wl.get("beverage_icon") or "💧"))
+                              wl.get("beverage_type") or "water", wl.get("beverage_name") or "מים", wl.get("beverage_icon") or "💧",
+                              wl.get("caffeine_mg") or 0))
                     restored_summary["water_count"] = len(water_logs)
 
                 # 9. Restore Custom Foods
                 if custom_foods and isinstance(custom_foods, list):
                     for cf in custom_foods:
                         if cf.get("name"):
+                            # food_items has no unique key: skip foods that already exist,
+                            # otherwise every restore duplicates the custom food list
+                            c.execute("SELECT id FROM food_items WHERE is_custom = 1 AND name = ? AND COALESCE(name_he, '') = ?",
+                                      (cf.get("name"), cf.get("name_he", cf.get("name")) or ""))
+                            if c.fetchone():
+                                continue
                             c.execute("""
                             INSERT OR IGNORE INTO food_items (
                                 name, name_he, category, serving_size_g, calories, protein, carbs, fats,
@@ -6927,6 +7120,24 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                                 cf.get("iron_mg", 0)
                             ))
                     restored_summary["custom_foods_processed"] = len(custom_foods)
+
+                # 9b. Restore AI chat history & directives (only when the backup carries them)
+                ai_chat = body.get("ai_chat_messages")
+                if isinstance(ai_chat, list) and ai_chat:
+                    c.execute("DELETE FROM ai_chat_messages")
+                    for mrow in ai_chat:
+                        c.execute("INSERT INTO ai_chat_messages (sender, message, recommendations_json, created_at) VALUES (?, ?, ?, ?)",
+                                  (mrow.get("sender") or "system", mrow.get("message") or "",
+                                   mrow.get("recommendations_json") or "[]", mrow.get("created_at")))
+                    restored_summary["ai_chat_count"] = len(ai_chat)
+                ai_recs = body.get("ai_recommendations")
+                if isinstance(ai_recs, list) and ai_recs:
+                    c.execute("DELETE FROM ai_recommendations")
+                    for rrow in ai_recs:
+                        c.execute("INSERT INTO ai_recommendations (title, content, category, is_active, created_at) VALUES (?, ?, ?, ?, ?)",
+                                  (rrow.get("title") or "", rrow.get("content") or "", rrow.get("category") or "general",
+                                   1 if rrow.get("is_active", 1) else 0, rrow.get("created_at")))
+                    restored_summary["ai_recommendations_count"] = len(ai_recs)
 
                 # 10. Restore Achievements
                 achievements = body.get("hunter_achievements") or body.get("achievements")
@@ -6964,6 +7175,8 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 c.execute("DELETE FROM supplements_log WHERE date = ?", (today,))
                 c.execute("DELETE FROM medication_logs WHERE date = ?", (today,))
                 c.execute("DELETE FROM garmin_health_logs WHERE date = ?", (today,))
+                c.execute("DELETE FROM hunter_penalties WHERE date = ?", (today,))
+                c.execute("DELETE FROM health_xp_awards WHERE date = ?", (today,))
                 conn.commit()
 
             self._set_headers(200)
@@ -7027,6 +7240,7 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                 c.execute("DELETE FROM ai_chat_messages")
                 c.execute("DELETE FROM ai_recommendations")
                 c.execute("DELETE FROM hunter_penalties")
+                c.execute("DELETE FROM health_xp_awards")
 
                 # Re-seed baseline scientific recommendations
                 c.execute("""
@@ -7399,10 +7613,12 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                         HunterLevelingEngine.add_skill_exp(conn, skill_code, amount)
                     conn.commit()
 
-                if sl_score >= 75 or sl_hours >= 7.0:
-                    award_once("regeneration", 25)
-                if steps >= 8000:
-                    award_once("shadow_sprint", 20)
+                # Only real sensor readings earn XP (simulated/diurnal estimates never do)
+                if not incoming_is_simulated and incoming_source != "watch_simulator":
+                    if sl_score >= 75 or sl_hours >= 7.0:
+                        award_once("regeneration", 25)
+                    if steps >= 8000:
+                        award_once("shadow_sprint", 20)
 
                 health_data = HunterHealthAIAdvisor.analyze_and_generate_insights(conn, today)
 
@@ -7531,6 +7747,13 @@ class SystemApiHandler(SimpleHTTPRequestHandler):
                         for keep_key in ["spo2_pct", "respiration_rpm", "vo2_max", "hrv_status"]:
                             if keep_key not in body and row_dict.get(keep_key) is not None:
                                 smart_bio[keep_key] = row_dict[keep_key]
+                        # Never store a simulated estimate under the row's REAL source: keep only
+                        # values the row really has, plus metrics explicitly sent in this request
+                        for mk in ["heart_rate", "resting_hr", "steps", "active_calories", "sleep_score",
+                                   "sleep_hours", "stress_level", "body_battery", "spo2_pct",
+                                   "respiration_rpm", "vo2_max", "hrv_status"]:
+                            if mk in smart_bio and row_dict.get(mk) is None and mk not in explicit_keys:
+                                smart_bio.pop(mk, None)
                         smart_bio["sync_source"] = row_dict.get("sync_source")
                     else:
                         # Diurnal fallback: preserve highest steps & active calories

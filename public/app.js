@@ -139,6 +139,16 @@ const AppState = {
     return new Date(str.replace(' ', 'T') + 'Z');
   },
 
+  // Server nests unlocks under leveling (meals/water/awakening) or skill_leveling.player_leveling (workouts/supplements)
+  extractUnlockedAchievements(data) {
+    if (!data) return [];
+    return data.newly_unlocked_achievements
+      || data.leveling?.newly_unlocked_achievements
+      || data.skill_leveling?.player_leveling?.newly_unlocked_achievements
+      || data.player_leveling?.newly_unlocked_achievements
+      || [];
+  },
+
   getClientDateStr() {
     const d = new Date();
     const y = d.getFullYear();
@@ -228,7 +238,7 @@ const AppState = {
           window.location.reload();
         }
       });
-      navigator.serviceWorker.register('/service-worker.js?v=47').then((reg) => {
+      navigator.serviceWorker.register('/service-worker.js?v=49').then((reg) => {
         reg.update();
       }).catch(console.error);
     }
@@ -736,7 +746,7 @@ const AppState = {
     const p = this.profile;
     const c = this.consumed;
     const curWater = Math.round(c.water_ml || 0);
-    const tgtWater = Math.round(p.target_water || 3000);
+    const tgtWater = Math.round(this.healthAdvisor?.effective_target_water || p.target_water || 3000);
     const pct = Math.min(100, Math.round((curWater / Math.max(1, tgtWater)) * 100));
 
     const curEl = document.getElementById('water-cur-amount');
@@ -810,7 +820,7 @@ const AppState = {
     const suppM = c.supp_micros || {};
 
     const micros = [
-      { name: 'מים (רוויה)', cur: c.water_ml, tgt: p.target_water, unit: 'ml', icon: '💧', suppBonus: 0 },
+      { name: 'מים (רוויה)', cur: c.water_ml, tgt: this.healthAdvisor?.effective_target_water || p.target_water, unit: 'ml', icon: '💧', suppBonus: 0 },
       { name: 'סיבים תזונתיים', cur: Math.round(c.fiber), tgt: p.target_fiber, unit: 'g', icon: '🌾', suppBonus: 0 },
       { name: 'מגנזיום (התאוששות)', cur: Math.round(c.magnesium_mg), tgt: 400, unit: 'mg', icon: '🌙', suppBonus: suppM.magnesium_mg || 0 },
       { name: 'אבץ (מערכת חיסון)', cur: Math.round(c.zinc_mg), tgt: 15, unit: 'mg', icon: '🛡️', suppBonus: suppM.zinc_mg || 0 },
@@ -1015,8 +1025,9 @@ const AppState = {
       if (data.leveling && data.leveling.leveled_up) {
         this.showLevelUpModal(data.leveling);
       }
-      if (data.newly_unlocked_achievements && data.newly_unlocked_achievements.length > 0) {
-        this.checkNewlyUnlocked(data.newly_unlocked_achievements);
+      const unlockedAchs = this.extractUnlockedAchievements(data);
+      if (unlockedAchs.length > 0) {
+        this.checkNewlyUnlocked(unlockedAchs);
       }
       await this.fetchTodayData();
     } catch (e) {
@@ -1154,7 +1165,7 @@ const AppState = {
       this.offlineQueue = this.offlineQueue.filter(act => {
         if (act.endpoint === '/api/nutrition/water' && act.body) {
           const b = typeof act.body === 'string' ? JSON.parse(act.body) : act.body;
-          if (b.amount_ml === removed.amount_ml && b.timestamp === removed.timestamp) return false;
+          if (b._local_id && String(b._local_id) === strId) return false;
         }
         return true;
       });
@@ -1173,13 +1184,11 @@ const AppState = {
     this.saveLocalCache();
     this.showToast('↩️ הרישום האחרון בוטל בהצלחה');
 
-    // Delete from server by exact ID
+    // Delete from server by exact ID. A temp/offline entry was never saved on the server
+    // (its queued POST was just dropped above), so nothing must be deleted there.
+    if (strId.startsWith('temp-') || strId.startsWith('off_')) return;
     try {
-      if (!strId.startsWith('temp-') && !strId.startsWith('off_')) {
-        await fetch(`/api/nutrition/water/${strId}`, { method: 'DELETE' });
-      } else {
-        await fetch(`/api/nutrition/water?date=${encodeURIComponent(this.shiftDate || '')}`, { method: 'DELETE' });
-      }
+      await fetch(`/api/nutrition/water/${strId}`, { method: 'DELETE' });
     } catch (e) {
       console.error('Undo water error:', e);
     }
@@ -1223,7 +1232,7 @@ const AppState = {
       this.offlineQueue = this.offlineQueue.filter(act => {
         if (act.endpoint === '/api/nutrition/water' && act.body) {
           const b = typeof act.body === 'string' ? JSON.parse(act.body) : act.body;
-          if (b.amount_ml === removed.amount_ml && b.timestamp === removed.timestamp) return false;
+          if (b._local_id && String(b._local_id) === strId) return false;
         }
         return true;
       });
@@ -1290,7 +1299,7 @@ const AppState = {
       food_id: this.selectedFood.id,
       food_name: this.selectedFood.name_he || this.selectedFood.name,
       serving_count: ratio,
-      serving_size_g: totalGrams,
+      serving_size_g: baseServing,
       calories: this.selectedFood.calories,
       protein: this.selectedFood.protein,
       carbs: this.selectedFood.carbs,
@@ -1333,8 +1342,9 @@ const AppState = {
         sfx.playSystemNotification();
       }
 
-      if (data.newly_unlocked_achievements && data.newly_unlocked_achievements.length > 0) {
-        this.checkNewlyUnlocked(data.newly_unlocked_achievements);
+      const unlockedAchs = this.extractUnlockedAchievements(data);
+      if (unlockedAchs.length > 0) {
+        this.checkNewlyUnlocked(unlockedAchs);
       }
 
       if (data.added_water_ml && data.added_water_ml > 0) {
@@ -1764,8 +1774,9 @@ const AppState = {
       this.closeModal('awakening-modal');
       sfx.playLevelUp();
       this.showToast('ההתעוררות הושלמה בהצלחה! יעדי התזונה המדעיים עודכנו.');
-      if (data.newly_unlocked_achievements && data.newly_unlocked_achievements.length > 0) {
-        this.checkNewlyUnlocked(data.newly_unlocked_achievements);
+      const unlockedAchs = this.extractUnlockedAchievements(data);
+      if (unlockedAchs.length > 0) {
+        this.checkNewlyUnlocked(unlockedAchs);
       }
       await this.fetchTodayData();
     } catch (e) {
@@ -2284,8 +2295,9 @@ const AppState = {
       if (data.leveling && data.leveling.leveled_up) {
         this.showLevelUpModal(data.leveling);
       }
-      if (data.newly_unlocked_achievements && data.newly_unlocked_achievements.length > 0) {
-        this.checkNewlyUnlocked(data.newly_unlocked_achievements);
+      const unlockedAchs = this.extractUnlockedAchievements(data);
+      if (unlockedAchs.length > 0) {
+        this.checkNewlyUnlocked(unlockedAchs);
       }
       await this.fetchTodayData();
       if (typeof this.fetchDailyDebrief === 'function') this.fetchDailyDebrief();
@@ -2436,17 +2448,25 @@ const AppState = {
       }
 
       let applyTargetsHtml = '';
-      if (msg.suggested_targets && (msg.suggested_targets.calories || msg.suggested_targets.protein)) {
-        const t = msg.suggested_targets;
-        this.pendingTargetsMap[msg.id] = t;
+      const st = msg.suggested_targets || null;
+      const t = st ? {
+        target_calories: Number(st.target_calories ?? st.calories) || 0,
+        target_protein: Number(st.target_protein ?? st.protein) || 0,
+        target_water: Number(st.target_water ?? st.water) || 0,
+        target_weight: Number(st.target_weight) || 0
+      } : null;
+      if (t && (t.target_calories || t.target_protein || t.target_water || t.target_weight)) {
+        const payload = {};
+        Object.keys(t).forEach(k => { if (t[k]) payload[k] = t[k]; });
+        this.pendingTargetsMap[msg.id] = payload;
         applyTargetsHtml = `
           <div class="ai-suggested-targets-card">
             <div class="astc-title">🎯 הצעת עדכון יעדים מהיועץ:</div>
             <div class="astc-grid">
-              ${t.calories ? `<span>🔥 קלוריות: <strong>${t.calories.toLocaleString()} kcal</strong></span>` : ''}
-              ${t.protein ? `<span>🥩 חלבון: <strong>${t.protein}g</strong></span>` : ''}
+              ${t.target_calories ? `<span>🔥 קלוריות: <strong>${t.target_calories.toLocaleString()} kcal</strong></span>` : ''}
+              ${t.target_protein ? `<span>🥩 חלבון: <strong>${t.target_protein}g</strong></span>` : ''}
               ${t.target_weight ? `<span>⚖️ משקל יעד: <strong>${t.target_weight} kg</strong></span>` : ''}
-              ${t.water ? `<span>💧 מים: <strong>${t.water.toLocaleString()} ml</strong></span>` : ''}
+              ${t.target_water ? `<span>💧 מים: <strong>${t.target_water.toLocaleString()} ml</strong></span>` : ''}
             </div>
             <button type="button" class="ai-apply-targets-btn" onclick="AppState.applyAIConsultTargetsById(${msg.id})">
               ⚡ החל יעדים אלו כעת על הפרופיל
@@ -2980,8 +3000,9 @@ const AppState = {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             food_name: food.food_name,
-            serving_count: food.serving_count || 1.0,
-            serving_size_g: food.serving_size_g || 100,
+            // Recommended foods are already scaled to the whole portion: log them as one serving
+            serving_count: 1.0,
+            serving_size_g: Math.round((food.serving_size_g || 100) * (food.serving_count || 1.0)),
             calories: food.calories,
             protein: food.protein,
             carbs: food.carbs,
@@ -3604,6 +3625,8 @@ const AppState = {
       localStorage.removeItem('SOLO_HUNTER_SYSTEM_SNAPSHOT');
       localStorage.removeItem('SOLO_HUNTER_CACHE');
       localStorage.removeItem('SOLO_HUNTER_OFFLINE_QUEUE');
+      localStorage.removeItem('solo_offline_queue');
+      this.offlineQueue = [];
       sessionStorage.clear();
     } catch(e) {}
 
@@ -4215,6 +4238,11 @@ const AppState = {
       this.meals = data.meals;
       this.quests = data.quests;
       this.shiftInfo = data.shift_info;
+      if (data.date) this.shiftDate = data.date;
+      if (Array.isArray(data.water_logs)) this.waterLogs = data.water_logs;
+      if (data.shift_info && typeof data.shift_info.hours_left === 'number') {
+        this._shiftResetAt = Date.now() + data.shift_info.hours_left * 3600 * 1000 + 30 * 1000;
+      }
 
       this.renderAll();
       sfx.playSystemNotification();
@@ -4253,6 +4281,11 @@ const AppState = {
       this.meals = data.meals;
       this.quests = data.quests;
       this.shiftInfo = data.shift_info;
+      if (data.date) this.shiftDate = data.date;
+      if (Array.isArray(data.water_logs)) this.waterLogs = data.water_logs;
+      if (data.shift_info && typeof data.shift_info.hours_left === 'number') {
+        this._shiftResetAt = Date.now() + data.shift_info.hours_left * 3600 * 1000 + 30 * 1000;
+      }
       this.renderAll();
       sfx.playSystemNotification();
     } catch (e) {
@@ -4506,20 +4539,27 @@ const AppState = {
 
   openGarminModal(tab = 'quick') {
     sfx.playClick();
-    if (this.healthAdvisor && this.healthAdvisor.biometrics) {
-      const b = this.healthAdvisor.biometrics;
-      const setVal = (id, val) => {
+    if (this.healthAdvisor && (this.healthAdvisor.raw_biometrics || this.healthAdvisor.biometrics)) {
+      // Pre-fill with the RAW watch values only (never Attent-normalized or simulated estimates),
+      // so saving the form can't store de-biased/invented numbers as real sensor data.
+      const raw = this.healthAdvisor.raw_biometrics || {};
+      const simulated = new Set(raw._simulated_fields || this.healthAdvisor.raw_biometrics?._simulated_fields || []);
+      const est = this.healthAdvisor.biometrics || {};
+      const setVal = (id, key) => {
         const el = document.getElementById(id);
-        if (el) el.value = val;
+        if (!el) return;
+        const real = !simulated.has(key) && raw[key] !== undefined && raw[key] !== null;
+        el.value = real ? raw[key] : '';
+        el.placeholder = (est[key] !== undefined && est[key] !== null) ? `הערכה: ${est[key]}` : '';
       };
-      setVal('garmin-input-hr', b.heart_rate ?? 68);
-      setVal('garmin-input-rhr', b.resting_hr ?? 58);
-      setVal('garmin-input-sleep-score', b.sleep_score ?? 82);
-      setVal('garmin-input-sleep-hours', b.sleep_hours ?? 7.2);
-      setVal('garmin-input-stress', b.stress_level ?? 28);
-      setVal('garmin-input-bb', b.body_battery ?? 75);
-      setVal('garmin-input-steps', b.steps ?? 0);
-      setVal('garmin-input-active-cals', b.active_calories ?? 0);
+      setVal('garmin-input-hr', 'heart_rate');
+      setVal('garmin-input-rhr', 'resting_hr');
+      setVal('garmin-input-sleep-score', 'sleep_score');
+      setVal('garmin-input-sleep-hours', 'sleep_hours');
+      setVal('garmin-input-stress', 'stress_level');
+      setVal('garmin-input-bb', 'body_battery');
+      setVal('garmin-input-steps', 'steps');
+      setVal('garmin-input-active-cals', 'active_calories');
     }
     this.switchGarminTab(tab);
     this.setupGarminDropzone();
@@ -4939,18 +4979,22 @@ const AppState = {
       const parsed = parseFloat(v);
       return isNaN(parsed) ? fallback : parsed;
     };
-    const payload = {
-      heart_rate: Math.round(getNum('garmin-input-hr', 68)),
-      resting_hr: Math.round(getNum('garmin-input-rhr', 58)),
-      sleep_score: Math.round(getNum('garmin-input-sleep-score', 80)),
-      sleep_hours: getNum('garmin-input-sleep-hours', 7.0),
-      stress_level: Math.round(getNum('garmin-input-stress', 28)),
-      body_battery: Math.round(getNum('garmin-input-bb', 75)),
-      steps: Math.round(getNum('garmin-input-steps', 0)),
-      active_calories: Math.round(getNum('garmin-input-active-cals', 0)),
-      source: "manual",
-      client_date: this.shiftDate || this.getClientDateStr()
-    };
+    // Only fields the user actually filled in are sent; empty fields stay untouched on the server
+    const payload = { source: "manual", client_date: this.shiftDate || this.getClientDateStr() };
+    const fieldMap = [
+      ['heart_rate', 'garmin-input-hr', true], ['resting_hr', 'garmin-input-rhr', true],
+      ['sleep_score', 'garmin-input-sleep-score', true], ['sleep_hours', 'garmin-input-sleep-hours', false],
+      ['stress_level', 'garmin-input-stress', true], ['body_battery', 'garmin-input-bb', true],
+      ['steps', 'garmin-input-steps', true], ['active_calories', 'garmin-input-active-cals', true]
+    ];
+    fieldMap.forEach(([key, id, round]) => {
+      const v = getNum(id, null);
+      if (v !== null) payload[key] = round ? Math.round(v) : v;
+    });
+    if (Object.keys(payload).length <= 2) {
+      this.showToast('מלא לפחות שדה אחד לפני שמירה', 'error');
+      return;
+    }
 
     try {
       const res = await fetch('/api/garmin/health-sync', {
@@ -5363,12 +5407,17 @@ const AppState = {
   updateVisionItemGrams(idx, newGrams) {
     if (!this._visionItems || !this._visionItems[idx]) return;
     const item = this._visionItems[idx];
-    const ratio = parseFloat(newGrams) / (item.estimated_grams || 100);
-    item.estimated_grams = parseFloat(newGrams);
-    item.calories = Math.round(item.calories * ratio);
-    item.protein = parseFloat((item.protein * ratio).toFixed(1));
-    item.carbs = parseFloat((item.carbs * ratio).toFixed(1));
-    item.fats = parseFloat((item.fats * ratio).toFixed(1));
+    const grams = parseFloat(newGrams);
+    if (!(grams > 0)) { this.showToast('הכנס כמות גדולה מ-0 גרם', 'error'); return; }
+    if (!item._base) {
+      item._base = { g: item.estimated_grams || 100, calories: item.calories || 0, protein: item.protein || 0, carbs: item.carbs || 0, fats: item.fats || 0 };
+    }
+    const ratio = grams / item._base.g;
+    item.estimated_grams = grams;
+    item.calories = Math.round(item._base.calories * ratio);
+    item.protein = parseFloat((item._base.protein * ratio).toFixed(1));
+    item.carbs = parseFloat((item._base.carbs * ratio).toFixed(1));
+    item.fats = parseFloat((item._base.fats * ratio).toFixed(1));
     // Recalculate totals
     const tc = this._visionItems.reduce((s, i) => s + i.calories, 0);
     const tp = this._visionItems.reduce((s, i) => s + i.protein, 0);
@@ -6064,8 +6113,9 @@ const AppState = {
         this.showSkillLevelUpModal(data.skill_leveling);
       }
 
-      if (data.newly_unlocked_achievements && data.newly_unlocked_achievements.length > 0) {
-        this.checkNewlyUnlocked(data.newly_unlocked_achievements);
+      const unlockedAchs = this.extractUnlockedAchievements(data);
+      if (unlockedAchs.length > 0) {
+        this.checkNewlyUnlocked(unlockedAchs);
       }
 
       await this.fetchSkills();
@@ -6161,7 +6211,7 @@ const AppState = {
             <div class="supp-item-dosage">${item.dosage} ${item.unit && item.unit !== 'dose' ? item.unit : ''} • ${item.timestamp || ''}</div>
           </div>
         </div>
-        <button class="supp-item-delete" onclick="AppState.deleteSupplement(${item.id})" title="מחק תוסף">✕</button>
+        <button class="supp-item-delete" onclick="AppState.deleteSupplement('${this.escapeHtml(String(item.id))}')" title="מחק תוסף">✕</button>
       </div>
     `).join('');
   },
@@ -6196,17 +6246,19 @@ const AppState = {
       await this.fetchTodayData();
     } catch (e) {
       console.warn('Network issue while logging supplement, queuing offline:', e);
+      const offId = 'off_' + Date.now();
       this.queueOfflineAction('/api/supplements/log', 'POST', {
         name: name,
         dosage: dose,
         unit: 'dose',
-        category: category
+        category: category,
+        _local_id: offId
       }, name);
       sfx.playPotion();
       this.showToast(`[SYSTEM: ${name} נשמר מקומית (אופליין)!]`);
       if (!this.supplements) this.supplements = [];
       this.supplements.unshift({
-        id: 'off_' + Date.now(),
+        id: offId,
         name: name,
         dosage: dose,
         unit: 'dose',
@@ -6270,6 +6322,19 @@ const AppState = {
 
   async deleteSupplement(id) {
     sfx.playClick();
+    const strId = String(id);
+    if (strId.startsWith('off_') || strId.startsWith('temp-')) {
+      // Never reached the server: drop it from the local list and the offline queue
+      this.supplements = (this.supplements || []).filter(sp => String(sp.id) !== strId);
+      this.offlineQueue = (this.offlineQueue || []).filter(act => {
+        const b = act && act.body ? (typeof act.body === 'string' ? JSON.parse(act.body) : act.body) : {};
+        return !(b && b._local_id && String(b._local_id) === strId);
+      });
+      try { localStorage.setItem('solo_offline_queue', JSON.stringify(this.offlineQueue)); } catch (e) {}
+      this.updateOfflineBadge();
+      this.renderSupplements();
+      return;
+    }
     try {
       await fetch(`/api/supplements/log/${id}`, { method: 'DELETE' });
       sfx.playSystemNotification();
